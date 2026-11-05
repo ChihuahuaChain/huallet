@@ -1,0 +1,4 @@
+- Approval screen shows the real scope, limit and expiry of account permission grants
+- Approval screen shows funds attached to contract calls and the memo of IBC transfers
+- Message signing shows exactly what is being signed
+- Images named by unverified tokens are no longer loaded automatically
