@@ -12,6 +12,7 @@ import {
   type StdFee,
 } from "@cosmjs/stargate";
 import { BinaryReader } from "cosmjs-types/binary";
+import { SendAuthorization } from "cosmjs-types/cosmos/bank/v1beta1/authz";
 import { BaseAccount } from "cosmjs-types/cosmos/auth/v1beta1/auth";
 import { VoteOption as ProtoVoteOption } from "cosmjs-types/cosmos/gov/v1beta1/gov";
 import { GenericAuthorization } from "cosmjs-types/cosmos/authz/v1beta1/authz";
@@ -207,6 +208,7 @@ export { feeCurrencyOf };
 
 const MSG_DELEGATE = "/cosmos.staking.v1beta1.MsgDelegate";
 const MSG_WITHDRAW_REWARD = "/cosmos.distribution.v1beta1.MsgWithdrawDelegatorReward";
+const GENERIC_AUTHORIZATION = "/cosmos.authz.v1beta1.GenericAuthorization";
 const MSG_GRANT = "/cosmos.authz.v1beta1.MsgGrant";
 const MSG_REVOKE = "/cosmos.authz.v1beta1.MsgRevoke";
 
@@ -342,7 +344,7 @@ export const msg = {
 };
 
 export interface MsgSummary {
-  kind: "send" | "cw20-send" | "delegate" | "undelegate" | "redelegate" | "claim" | "grant" | "revoke" | "vote" | "ibc" | "swap" | "curve-buy" | "curve-sell" | "contract-execute" | "unknown";
+  kind: "send" | "cw20-send" | "delegate" | "undelegate" | "redelegate" | "claim" | "grant" | "grant-risky" | "revoke" | "vote" | "ibc" | "swap" | "curve-buy" | "curve-sell" | "contract-execute" | "unknown";
   typeUrl: string;
   fields: Record<string, string>;
   coins?: Array<{ denom: string; amount: string }>;
@@ -355,6 +357,54 @@ function parseContractMsg(msg: Uint8Array): unknown {
   } catch {
     return undefined;
   }
+}
+
+/** Matches only the two authorizations built by msg.grantRestake. */
+function restakeShape(auth: Any): { authz: string; validator?: string } | undefined {
+  try {
+    if (auth.typeUrl === StakeAuthorization.typeUrl) {
+      const a = StakeAuthorization.decode(auth.value);
+      const allow = a.allowList?.address ?? [];
+      if (a.authorizationType === AuthorizationType.AUTHORIZATION_TYPE_DELEGATE && !a.maxTokens && !a.denyList && allow.length === 1) {
+        return { authz: "restake-delegate", validator: allow[0] };
+      }
+    } else if (auth.typeUrl === GENERIC_AUTHORIZATION && GenericAuthorization.decode(auth.value).msg === MSG_WITHDRAW_REWARD) {
+      return { authz: "restake-withdraw" };
+    }
+  } catch {
+    // Undecodable authorization bytes are not a restake shape.
+  }
+  return undefined;
+}
+
+/** The scope and limit of an authorization, for grants that are not plain restake grants. */
+function describeAuthorization(auth: Any): Record<string, string> {
+  try {
+    if (auth.typeUrl === GENERIC_AUTHORIZATION) return { scope: GenericAuthorization.decode(auth.value).msg };
+    if (auth.typeUrl === SendAuthorization.typeUrl) {
+      const a = SendAuthorization.decode(auth.value);
+      return {
+        ...(a.allowList.length ? { scope: `allow=${a.allowList.join(",")}` } : {}),
+        limit: a.spendLimit.map((c) => `${c.amount} ${c.denom}`).join(", ") || "unlimited",
+      };
+    }
+    if (auth.typeUrl === StakeAuthorization.typeUrl) {
+      const a = StakeAuthorization.decode(auth.value);
+      return {
+        scope: `${AuthorizationType[a.authorizationType]} allow=${a.allowList?.address.join(",") ?? ""} deny=${a.denyList?.address.join(",") ?? ""}`,
+        limit: a.maxTokens ? `${a.maxTokens.amount} ${a.maxTokens.denom}` : "unlimited",
+      };
+    }
+  } catch {
+    return { scope: "undecodable" };
+  }
+  return {};
+}
+
+function grantExpiration(expiration: { seconds: bigint } | undefined): string {
+  if (!expiration) return "none";
+  const date = new Date(Number(expiration.seconds) * 1000);
+  return Number.isNaN(date.getTime()) ? `${expiration.seconds}s` : date.toISOString();
 }
 
 export function summarize(m: EncodeObject): MsgSummary {
@@ -412,9 +462,16 @@ export function summarize(m: EncodeObject): MsgSummary {
     case "/cosmos.distribution.v1beta1.MsgWithdrawDelegatorReward":
       return { kind: "claim", typeUrl: m.typeUrl, fields: { validator: String(v.validatorAddress) } };
     case "/cosmos.authz.v1beta1.MsgGrant": {
-      const grant = v.grant as { authorization?: { typeUrl?: string } } | undefined;
-      const authz = grant?.authorization?.typeUrl === StakeAuthorization.typeUrl ? "restake-delegate" : "restake-withdraw";
-      return { kind: "grant", typeUrl: m.typeUrl, fields: { grantee: String(v.grantee), authz } };
+      const grant = v.grant as { authorization?: Any; expiration?: { seconds: bigint } } | undefined;
+      const auth = grant?.authorization;
+      const grantee = String(v.grantee);
+      const expiration = grantExpiration(grant?.expiration);
+      const restake = auth ? restakeShape(auth) : undefined;
+      if (restake) {
+        const { authz, validator } = restake;
+        return { kind: "grant", typeUrl: m.typeUrl, fields: { grantee, authz, ...(validator ? { validator } : {}), expiration } };
+      }
+      return { kind: "grant-risky", typeUrl: m.typeUrl, fields: { grantee, authz: auth?.typeUrl ?? "none", ...(auth ? describeAuthorization(auth) : {}), expiration } };
     }
     case "/cosmos.authz.v1beta1.MsgRevoke":
       return { kind: "revoke", typeUrl: m.typeUrl, fields: { grantee: String(v.grantee), msg: String(v.msgTypeUrl) } };

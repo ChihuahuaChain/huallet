@@ -69,6 +69,9 @@ function prettyJson(s: string) {
   }
 }
 
+/** Fields stating the authority being granted are never shortened. */
+const WHOLE_FIELDS = new Set(["authz", "scope", "limit"]);
+
 function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
   const t = useT();
   const locale = useLocale();
@@ -94,7 +97,7 @@ function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
         {Object.entries(m.fields).filter(([k]) => k !== "msg").map(([k, v]) => (
           <div key={k} className="flex justify-between gap-3">
             <dt className="text-muted">{t(`tx.field.${k}` as MessageKey)}</dt>
-            <dd className="min-w-0 break-all text-right font-mono">{v.length > 40 ? shortAddress(v, 14, 8) : v}</dd>
+            <dd className="min-w-0 break-all text-right font-mono">{v.length > 40 && !WHOLE_FIELDS.has(k) ? shortAddress(v, 14, 8) : v}</dd>
           </div>
         ))}
       </dl>
@@ -293,6 +296,9 @@ function SignApproval({ a, footer, error }: { a: Extract<Approval, { type: "sign
           )}
           {a.messages.some((m) => m.kind === "unknown") && (
             <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />}>{t("ext.approve.unknownMsg")}</Alert>
+          )}
+          {a.messages.some((m) => m.kind === "grant-risky") && (
+            <Alert tone="danger" icon={<AlertTriangle className="size-4 text-danger" />}>{t("ext.approve.riskyGrant")}</Alert>
           )}
         </>
       )}
