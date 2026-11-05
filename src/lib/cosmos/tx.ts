@@ -417,19 +417,21 @@ export function summarize(m: EncodeObject): MsgSummary {
       const exec = v as unknown as MsgExecuteContract;
       const raw = parseContractMsg(exec.msg);
       if (raw === undefined) return { kind: "unknown", typeUrl: m.typeUrl, fields: { contract: exec.contract } };
-      const parsed = (raw && typeof raw === "object" ? raw : {}) as { buy?: unknown; sell?: unknown; transfer?: { recipient: string; amount: string } };
+      const parsed = (raw && typeof raw === "object" ? raw : {}) as { buy?: unknown; sell?: unknown; transfer?: { recipient?: unknown; amount?: unknown } };
       if (parsed.buy && exec.funds.length === 1) {
         return { kind: "curve-buy", typeUrl: m.typeUrl, fields: { contract: exec.contract }, coins: exec.funds.map((c) => ({ denom: c.denom, amount: c.amount })) };
       }
       if (parsed.sell && exec.funds.length === 1) {
         return { kind: "curve-sell", typeUrl: m.typeUrl, fields: { contract: exec.contract }, coins: exec.funds.map((c) => ({ denom: c.denom, amount: c.amount })) };
       }
-      if (parsed.transfer) {
+      // Attached funds leave the signer, so such a call is shown as a contract call, not a token send.
+      const transfer = parsed.transfer;
+      if (transfer && exec.funds.length === 0 && typeof transfer.recipient === "string" && typeof transfer.amount === "string") {
         return {
           kind: "cw20-send",
           typeUrl: m.typeUrl,
-          fields: { to: parsed.transfer.recipient, contract: exec.contract },
-          coins: [{ denom: `cw20:${exec.contract}`, amount: parsed.transfer.amount }],
+          fields: { to: transfer.recipient, contract: exec.contract },
+          coins: [{ denom: `cw20:${exec.contract}`, amount: transfer.amount }],
         };
       }
       const nym = mixnetAction(exec.contract, raw);
@@ -481,7 +483,7 @@ export function summarize(m: EncodeObject): MsgSummary {
       return {
         kind: "ibc",
         typeUrl: m.typeUrl,
-        fields: { to: String(v.receiver), channel: String(v.sourceChannel) },
+        fields: { to: String(v.receiver), channel: String(v.sourceChannel), ...(v.memo ? { msg: String(v.memo) } : {}) },
         coins: [coin(v.token)],
       };
     case DIRECT_SWAP_TYPE_URL: {

@@ -32,6 +32,42 @@ describe("summarize MsgExecuteContract", () => {
   });
 });
 
+describe("summarize funds and routing fields", () => {
+  const transferMsg = { transfer: { recipient: "chihuahua1to", amount: "1" } };
+
+  it("keeps a plain CW20 transfer as a token send", () => {
+    const s = summarize(execute(toUtf8(JSON.stringify(transferMsg))));
+    expect(s.kind).toBe("cw20-send");
+    expect(s.fields.to).toBe("chihuahua1to");
+    expect(s.coins).toEqual([{ denom: "cw20:chihuahua1contract", amount: "1" }]);
+  });
+
+  it("shows a transfer-shaped execute with funds as a contract call with those funds", () => {
+    const funds = [{ denom: "uhuahua", amount: "999" }];
+    const s = summarize(execute(toUtf8(JSON.stringify(transferMsg)), funds));
+    expect(s.kind).toBe("contract-execute");
+    expect(s.coins).toEqual(funds);
+    expect(s.fields.msg).toBe(JSON.stringify(transferMsg));
+    const amino = aminoTypes.fromAmino(aminoTypes.toAmino(execute(toUtf8(JSON.stringify(transferMsg)), funds)));
+    expect(summarize(amino).coins).toEqual(funds);
+  });
+
+  it("does not class a malformed transfer as a token send", () => {
+    for (const transfer of [true, { recipient: "chihuahua1to" }, { recipient: 1, amount: "1" }, { recipient: "chihuahua1to", amount: 1 }]) {
+      expect(summarize(execute(toUtf8(JSON.stringify({ transfer })))).kind).toBe("contract-execute");
+    }
+  });
+
+  const ibc = (memo: string) => msg.ibcTransfer("chihuahua1sender", "osmo1to", "channel-7", "uhuahua", 5n, memo);
+
+  it("shows the packet memo of an IBC transfer when there is one", () => {
+    const memo = '{"forward":{"receiver":"osmo1other"}}';
+    expect(summarize(ibc(memo)).fields).toEqual({ to: "osmo1to", channel: "channel-7", msg: memo });
+    expect(summarize(aminoTypes.fromAmino(aminoTypes.toAmino(ibc(memo)))).fields.msg).toBe(memo);
+    expect(summarize(ibc("")).fields).toEqual({ to: "osmo1to", channel: "channel-7" });
+  });
+});
+
 describe("summarize MsgGrant", () => {
   const expiration = { seconds: 1893456000n, nanos: 0 };
   const grantOf = (authorization: Any, exp: typeof expiration | null = expiration) => ({
