@@ -99,7 +99,8 @@ export async function resolveDenom(
       coinDenom: symbol,
       coinMinimalDenom: denom,
       coinDecimals: Math.min(decimals, 18),
-      coinImageUrl: md.uri?.startsWith("https://") ? md.uri : undefined,
+      // Metadata is set by the token creator, so its URI is never fetched automatically.
+      coinImageUrl: undefined,
       verified: false,
     };
   }
