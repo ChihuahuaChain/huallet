@@ -351,7 +351,12 @@ export function createWalletCore(platform: Platform) {
         const [chainId, signer, data] = params as [string, string, { text?: string; b64?: string }];
         const chain = await requirePermission(origin, chainId);
         const key = await checkSigner(chain, signer);
-        const bytes = data.b64 !== undefined ? b64decode(data.b64) : new TextEncoder().encode(data.text ?? "");
+        const hasText = typeof data?.text === "string";
+        const hasB64 = typeof data?.b64 === "string";
+        if (hasText === hasB64) throw new Error("signArbitrary needs exactly one of text or b64");
+        const bytes = hasB64 ? b64decode(data.b64!) : new TextEncoder().encode(data.text!);
+        // The approval shows only what is derived from the bytes being signed.
+        const shown = hasText ? data.text! : `0x${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
         const doc: StdSignDoc = {
           chain_id: "",
           account_number: "0",
@@ -371,7 +376,7 @@ export function createWalletCore(platform: Platform) {
           messages: [],
           json: JSON.stringify(doc, null, 2),
           memo: "",
-          data: data.text ?? `0x${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`,
+          data: shown,
           ledger,
           signDoc: ledger ? doc : undefined,
         });
