@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { Logo } from "@/components/Logo";
 import { toast } from "@/components/Toaster";
@@ -6,7 +6,6 @@ import { Button, Card } from "@/components/ui";
 import { useT } from "@/i18n";
 import { keyring } from "@/extension/popup/keyring";
 import { useKeyring as useWallet } from "@/extension/state/keyringStore";
-import { WrongPasswordError } from "@/lib/crypto/vault";
 import { PasswordPrompt } from "../PasswordPrompt";
 import { MnemonicGrid, VerifyMnemonic } from "./parts";
 
@@ -17,13 +16,8 @@ export function Backup() {
   const key = useWallet((s) => s.keys.find((k) => k.id === keyId));
   const [step, setStep] = useState<"show" | "verify">("show");
   const [mnemonic, setMnemonic] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  useEffect(() => {
-    keyring.pendingBackupSecret(keyId).then(setMnemonic, () => setMnemonic(""));
-  }, [keyId]);
-  if (mnemonic === null) return null;
-  if (!key || key.backedUp || !mnemonic) return <Navigate to="/" replace />;
-  if (!confirmed) {
+  if (!key || key.backedUp || key.type !== "mnemonic") return <Navigate to="/" replace />;
+  if (mnemonic === null) {
     return (
       <PasswordPrompt
         open
@@ -31,10 +25,7 @@ export function Backup() {
         title={t("backup.confirmTitle")}
         body={t("backup.confirmBody")}
         onClose={() => navigate(-1)}
-        onConfirm={async (password) => {
-          if (!(await keyring.verifyPassword(password))) throw new WrongPasswordError();
-          setConfirmed(true);
-        }}
+        onConfirm={async (password) => setMnemonic(await keyring.pendingBackupSecret(keyId, password))}
       />
     );
   }

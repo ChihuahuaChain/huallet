@@ -1,12 +1,17 @@
 import { extApi, extensionKV } from "@/lib/kv";
-import { PROVIDER_PORT, type Envelope, type UiRequest } from "../shared/protocol";
-import { createWalletCore } from "./core";
+import { KEYSTORE_EVENT_CHECK, PROVIDER_PORT, type Envelope, type UiRequest } from "../shared/protocol";
+import { createWalletCore, type Requester } from "./core";
 
 const api = extApi()!;
 
-(api.storage.session as { setAccessLevel?: (o: { accessLevel: string }) => Promise<void> }).setAccessLevel?.({
-  accessLevel: "TRUSTED_CONTEXTS",
-}).catch(() => {});
+// Only extension pages and this worker use storage: content scripts talk to the worker instead.
+for (const area of [api.storage.local, api.storage.session]) {
+  try {
+    void (area as { setAccessLevel?: (o: { accessLevel: string }) => Promise<void> }).setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })?.catch(() => {});
+  } catch {
+    // Not supported on this storage area in this browser.
+  }
+}
 
 const core = createWalletCore({
   local: extensionKV("local"),
@@ -19,12 +24,14 @@ const core = createWalletCore({
     await api.storage.local.set({ [name]: value });
   },
   async openApproval(id) {
+    // Firefox for Android has no windows API, and a request nobody can review must fail.
+    if (!api.windows) throw new Error("This browser can't show approval windows");
     const url = api.runtime.getURL(`popup.html?view=approval#/approve/${id}`);
     const win = await api.windows.create({ url, type: "popup", width: 400, height: 660, focused: true });
     return win?.id;
   },
   closeApproval(windowId) {
-    api.windows.remove(windowId as number).catch(() => {});
+    api.windows?.remove(windowId as number).catch(() => {});
   },
   async broadcastKeystoreChange() {
     const tabs = await api.tabs.query({});
@@ -34,15 +41,18 @@ const core = createWalletCore({
   },
 });
 
-api.alarms.create("autolock", { periodInMinutes: 1 });
+// Creating an alarm again restarts its period, so a worker restarted often enough would never see it fire.
+void api.alarms.get("autolock").then((existing) => {
+  if (!existing) void api.alarms.create("autolock", { periodInMinutes: 1 });
+});
 api.alarms.onAlarm.addListener((a) => {
   if (a.name === "autolock") void core.checkAutoLock();
 });
 
 // Side panel (Chrome/Edge only — Firefox has no chrome.sidePanel). Mirrors the
 // user's General → "Side panel" setting: when on, clicking the toolbar icon
-// docks the wallet as a side panel instead of a transient popup, the way Keplr
-// does. Default on. The approval prompt stays a focused popup window regardless.
+// docks the wallet as a side panel instead of a transient popup.
+// Default on. The approval prompt stays a focused popup window regardless.
 const SETTINGS_KEY = "huallet:settings";
 const sidePanel = (api as unknown as { sidePanel?: typeof chrome.sidePanel }).sidePanel;
 
@@ -84,7 +94,7 @@ api.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[SETTINGS_KEY]) refreshSidePanel();
 });
 
-api.windows.onRemoved.addListener((windowId) => core.approvalClosed(windowId));
+api.windows?.onRemoved.addListener((windowId) => core.approvalClosed(windowId));
 
 api.runtime.onConnect.addListener((port) => {
   if (port.name !== PROVIDER_PORT) return;
@@ -102,23 +112,42 @@ api.runtime.onConnect.addListener((port) => {
     port.disconnect();
     return;
   }
+  const requester: Requester = {};
+  port.onDisconnect.addListener(() => core.requesterGone(requester));
   port.onMessage.addListener(async (m: { id: string; method: string; params: unknown[] }) => {
     try {
-      const result = await core.handleProvider(origin, m.method, Array.isArray(m.params) ? m.params : []);
-      port.postMessage({ id: m.id, ok: true, result });
+      const result = await core.handleProvider(origin, m.method, Array.isArray(m.params) ? m.params : [], requester);
+      if (!requester.gone) port.postMessage({ id: m.id, ok: true, result });
     } catch (e) {
-      port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
+      if (!requester.gone) port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
     }
   });
 });
+
+/** The sender's origin when it is a page the provider runs on, the same check its port goes through. */
+function providerOrigin(sender: chrome.runtime.MessageSender): string | undefined {
+  try {
+    const u = new URL(sender.origin ?? sender.url ?? "");
+    if (u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1"].includes(u.hostname))) return u.origin;
+  } catch {
+    // Not a page URL.
+  }
+  return undefined;
+}
 
 function isExtensionPage(sender: chrome.runtime.MessageSender): boolean {
   return sender.id === api.runtime.id && !!sender.url?.startsWith(api.runtime.getURL(""));
 }
 
-api.runtime.onMessage.addListener((req: UiRequest, sender, sendResponse) => {
+api.runtime.onMessage.addListener((req: UiRequest | { type: typeof KEYSTORE_EVENT_CHECK }, sender, sendResponse) => {
+  if (req?.type === KEYSTORE_EVENT_CHECK) {
+    const origin = providerOrigin(sender);
+    if (!origin) return false;
+    core.mayReceiveKeystoreEvents(origin).then(sendResponse, () => sendResponse(false));
+    return true;
+  }
   if (!isExtensionPage(sender) || typeof req?.type !== "string") return false;
-  core.handleUi(req).then(
+  core.handleUi(req as UiRequest).then(
     (result) => sendResponse({ ok: true, result } satisfies Envelope<unknown>),
     (e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e), code: core.errorCode(e) } satisfies Envelope<unknown>),
   );

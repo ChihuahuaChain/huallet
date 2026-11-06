@@ -23,7 +23,7 @@ export function ConnectedSites() {
           <div key={origin} className="flex items-center gap-3 px-3 py-3">
             <Globe className="size-5 shrink-0 text-muted" />
             <div className="min-w-0 flex-1">
-              <div className="truncate font-semibold">{origin}</div>
+              <div className="break-all font-semibold">{origin}</div>
               <div className="truncate text-xs text-muted">{ids.map(name).join(", ")}</div>
             </div>
             <Button

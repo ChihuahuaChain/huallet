@@ -1,6 +1,7 @@
 // Dogtags — a name service on Chihuahua (a CosmWasm contract). Aliases resolve
 // to a chihuahua1… address client-side; a send to an alias becomes a normal bank
 // MsgSend to the resolved address. No new tx type.
+import { checkAddress } from "./address";
 import type { ChainInfo } from "./chains/types";
 import { wasmSmartQuery } from "./cosmos/rest";
 
@@ -35,6 +36,7 @@ async function query(chain: ChainInfo, kind: "resolve" | "reverse", key: string,
   try {
     const r = await wasmSmartQuery<{ address?: string | null; alias?: string | null }>(chain, contract, msg);
     value = (kind === "resolve" ? r?.address : r?.alias) ?? null;
+    if (kind === "resolve" && value !== null && !checkAddress(String(value), chain).ok) value = null;
   } catch {
     value = null;
   }

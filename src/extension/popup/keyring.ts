@@ -29,7 +29,7 @@ export const keyring = {
     if (keys.length > 1) await bg({ type: "importKeys", keys: keys.slice(1) });
     await refresh();
   },
-  pendingBackupSecret: (id: string) => bg<string>({ type: "pendingBackupSecret", id }),
+  pendingBackupSecret: (id: string, password: string) => bg<string>({ type: "pendingBackupSecret", id, password }),
   changePassword: async (oldPassword: string, newPassword: string) => {
     await bg({ type: "changePassword", oldPassword, newPassword });
     // The stored password is stale now; the user turns biometrics on again.

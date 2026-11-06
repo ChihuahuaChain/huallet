@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { appStateStorage } from "@/lib/kv";
+import { appStateStorage, rehydrateOnStorageChange } from "@/lib/kv";
 
 /** Keys are `${chainId}/${denom}` so the same denom can be hidden per chain. */
 interface HiddenAssetsState {
@@ -21,3 +21,5 @@ export const useHiddenAssets = create<HiddenAssetsState>()(
     { name: "huallet:hidden-assets", version: 1, storage: createJSONStorage(() => appStateStorage) },
   ),
 );
+
+rehydrateOnStorageChange(useHiddenAssets);

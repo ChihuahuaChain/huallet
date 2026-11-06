@@ -31,8 +31,11 @@
 <li><strong>Blockchain nodes (RPC / REST)</strong> of the networks you enable — public endpoints listed in the app, or endpoints you add yourself. These nodes necessarily see your public address and the transactions you broadcast, like with any wallet.</li>
 <li><strong>CoinGecko</strong> (<code>api.coingecko.com</code>) for fiat prices — only token identifiers are sent, never your address. This can be turned off in Settings.</li>
 <li><strong>Osmosis router</strong> (<code>sqs.osmosis.zone</code>), only when you use the Osmosis swap — it receives the tokens and amount you want to quote, never your address. The list of Osmosis assets comes from <code>raw.githubusercontent.com/osmosis-labs/assetlists</code>.</li>
-<li><strong>Cosmos Chain Registry</strong> (<code>raw.githubusercontent.com/cosmos/chain-registry</code>) and <strong>cosmos.directory</strong> for public chain and token metadata.</li>
-<li><strong>Token and chain logos</strong> hosted by the chain registry or by the chain configuration you add.</li>
+<li><strong>Cosmos Chain Registry</strong> (<code>raw.githubusercontent.com/cosmos/chain-registry</code>) and <strong>cosmos.directory</strong> for public chain and token metadata, including <code>validators.cosmos.directory</code> for validator details and logos.</li>
+<li><strong>Nym node lists</strong> (<code>api.nym.spectredao.net</code>, <code>validator.nymtech.net</code>), only when you stake on Nym — public node data, requested without your address.</li>
+<li><strong>Token, chain and validator logos</strong> hosted by the chain registry, by the chain configuration you add, or at the address a validator lists.</li>
+<li><strong>Chihuahua news feed</strong> (<code>service.chihuahua.wtf/promos.json</code>), at most once an hour, for the news cards on the desktop dashboard — a plain download that sends no address or identifier. It stops when news is turned off in Settings.</li>
+<li><strong>Dogtags</strong> names resolve through the blockchain nodes above. The Dogtags site (<code>tags.chihuahua.wtf</code>) opens only if you follow a link to it.</li>
 </ul>
 <p>No analytics, tracking pixels, advertising or crash-reporting services are used.</p>
 <h2>Websites (dApps)</h2>

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { BUNDLED_FEED, PROMOS_URL, parseFeed, type Promo } from "@/data/promos";
+import { BUNDLED_FEED, PROMOS_URL, feedForCache, parseFeed, type Promo } from "@/data/promos";
 
 const CACHE_KEY = "huallet:promos-feed";
 
@@ -20,7 +20,7 @@ async function fetchFeed(): Promise<unknown> {
   const feed: unknown = await r.json();
   if (!isFeed(feed)) throw new Error("promos: bad feed");
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(feed));
+    localStorage.setItem(CACHE_KEY, JSON.stringify(feedForCache(feed)));
   } catch {
     /* storage full or unavailable: keep using the in-memory copy */
   }

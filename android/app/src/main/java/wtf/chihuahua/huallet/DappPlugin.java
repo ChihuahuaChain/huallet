@@ -4,14 +4,18 @@ import android.annotation.SuppressLint;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.webkit.JavascriptInterface;
+import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
+import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
@@ -21,26 +25,36 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebMessageCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.WebViewListener;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * In-app dApp browser. Opens a full-screen WebView overlay on top of the wallet
  * UI and injects the standard window.huallet provider (assets/dappInject.js)
  * into every page it loads. Provider requests are relayed to the wallet core in
- * the main WebView via the "providerRequest" event, carrying the page's origin
- * as stamped here (never trusted from the page); the core's answer comes back
- * through respond(). The overlay is hidden while an approval screen shows in the
+ * the main WebView via the "providerRequest" event. The WebView itself reports
+ * the sender's origin and frame, so only a main frame can ask, under its own
+ * origin; the core's answer comes back through respond(), to that document
+ * alone. The overlay is hidden while an approval screen shows in the
  * main WebView (setOverlayVisible), so the user reviews and signs there.
  */
 @CapacitorPlugin(name = "HualletDapp")
 public class DappPlugin extends Plugin {
+    private boolean watchingWalletRenderer;
 
     private static final int BAR_COLOR = Color.parseColor("#1b1b1f");
 
@@ -49,6 +63,10 @@ public class DappPlugin extends Plugin {
     private TextView hostLabel;
     private volatile String currentOrigin = "";
     private String injectJs;
+    private final Map<String, PendingReply> pendingReplies = new HashMap<>();
+    private JavaScriptReplyProxy mainFrameProxy;
+    private String mainFrameProxyOrigin = "";
+    private long nextReplyId = 0;
     private OnBackPressedCallback backCallback;
 
     @PluginMethod
@@ -60,6 +78,11 @@ public class DappPlugin extends Plugin {
         }
         getActivity().runOnUiThread(() -> {
             try {
+                // Without this the sender's frame and origin can't be known: fail closed.
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                    call.reject("Please update Android System WebView to use the in-app browser");
+                    return;
+                }
                 ensureOverlay();
                 overlay.setVisibility(View.VISIBLE);
                 if (backCallback != null) backCallback.setEnabled(true);
@@ -81,10 +104,13 @@ public class DappPlugin extends Plugin {
 
     @PluginMethod
     public void respond(PluginCall call) {
+        final String replyTo = call.getString("replyTo");
         final String message = call.getString("message");
         getActivity().runOnUiThread(() -> {
-            if (webView != null && message != null) {
-                webView.evaluateJavascript("window.__hualletDeliver && window.__hualletDeliver(" + message + ")", null);
+            PendingReply reply = pendingReplies.remove(replyTo);
+            // A page that navigated away while the request was open doesn't get its answer.
+            if (reply != null && message != null && reply.origin.equals(currentOrigin)) {
+                reply.proxy.postMessage(message);
             }
             call.resolve();
         });
@@ -102,16 +128,53 @@ public class DappPlugin extends Plugin {
 
     @PluginMethod
     public void keystoreChanged(PluginCall call) {
+        final String origin = call.getString("origin", "");
         getActivity().runOnUiThread(() -> {
-            if (webView != null) {
-                webView.evaluateJavascript("window.__hualletDeliver && window.__hualletDeliver({event:'keystorechange'})", null);
+            if (mainFrameProxy != null && mainFrameProxyOrigin.equals(origin) && origin.equals(currentOrigin)) {
+                mainFrameProxy.postMessage("{\"event\":\"keystorechange\"}");
             }
             call.resolve();
         });
     }
 
+    /** Forgets what visited sites stored. WebViews share this data, so it also covers the wallet page's own caches. */
+    @PluginMethod
+    public void clearSiteData(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            removeOverlay();
+            WebStorage.getInstance().deleteAllData();
+            CookieManager cookies = CookieManager.getInstance();
+            cookies.removeAllCookies(null);
+            cookies.flush();
+            call.resolve();
+        });
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void handleOnDestroy() {
+        removeOverlay(false);
+    }
+
+    // WebViews normally share one renderer, so a page crashing it takes the wallet's WebView
+    // too, and the system ends the app unless that is handled. Building the activity again
+    // restarts the wallet, locked. The bridge replaces its listeners after plugins load, so
+    // this is added when the browser first opens.
+    private void watchWalletRenderer() {
+        if (watchingWalletRenderer) return;
+        watchingWalletRenderer = true;
+        getBridge().addWebViewListener(new WebViewListener() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                removeOverlay(false);
+                new Handler(Looper.getMainLooper()).post(() -> getActivity().recreate());
+                return true;
+            }
+        });
+    }
+
     private void ensureOverlay() throws IOException {
+        watchWalletRenderer();
         if (overlay != null) return;
         if (injectJs == null) injectJs = readAsset("dappInject.js");
 
@@ -122,7 +185,25 @@ public class DappPlugin extends Plugin {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setSupportMultipleWindows(false);
-        webView.addJavascriptInterface(new NativeBridge(), "HualletNative");
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        WebViewCompat.addWebMessageListener(webView, "HualletNative", Collections.singleton("*"), (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+            // Frames may be cross-origin content the user never chose to connect, and
+            // getData() throws on a binary message, which any of them could send.
+            if (!isMainFrame || message.getType() != WebMessageCompat.TYPE_STRING) return;
+            String json = message.getData();
+            if (json == null) return;
+            String origin = originOf(sourceOrigin.toString());
+            String replyTo = String.valueOf(++nextReplyId);
+            pendingReplies.put(replyTo, new PendingReply(replyProxy, origin));
+            mainFrameProxy = replyProxy;
+            mainFrameProxyOrigin = origin;
+            JSObject event = new JSObject();
+            event.put("origin", origin);
+            event.put("replyTo", replyTo);
+            event.put("message", json);
+            notifyListeners("providerRequest", event);
+        });
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
@@ -136,8 +217,14 @@ public class DappPlugin extends Plugin {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String scheme = request.getUrl().getScheme();
-                // Keep http(s) inside the browser; let the OS handle anything else.
+                // Keep http(s) inside the browser; anything else is dropped.
                 return scheme != null && !scheme.equals("http") && !scheme.equals("https");
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view == webView) removeOverlay(false);
+                return true;
             }
         });
 
@@ -151,7 +238,8 @@ public class DappPlugin extends Plugin {
         hostLabel.setTextColor(Color.WHITE);
         hostLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         hostLabel.setSingleLine(true);
-        hostLabel.setEllipsize(TextUtils.TruncateAt.END);
+        // The end of a host is what identifies it, so that's the part to keep.
+        hostLabel.setEllipsize(TextUtils.TruncateAt.START);
         hostLabel.setGravity(Gravity.CENTER);
         hostLabel.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -206,6 +294,10 @@ public class DappPlugin extends Plugin {
     }
 
     private void removeOverlay() {
+        removeOverlay(true);
+    }
+
+    private void removeOverlay(boolean rendererAlive) {
         if (backCallback != null) {
             backCallback.setEnabled(false);
             backCallback.remove();
@@ -216,12 +308,15 @@ public class DappPlugin extends Plugin {
             content.removeView(overlay);
         }
         if (webView != null) {
-            webView.loadUrl("about:blank");
+            if (rendererAlive) webView.loadUrl("about:blank");
             webView.destroy();
             webView = null;
         }
         overlay = null;
         hostLabel = null;
+        pendingReplies.clear();
+        mainFrameProxy = null;
+        mainFrameProxyOrigin = "";
         currentOrigin = "";
     }
 
@@ -275,13 +370,13 @@ public class DappPlugin extends Plugin {
         }
     }
 
-    private class NativeBridge {
-        @JavascriptInterface
-        public void postMessage(String json) {
-            JSObject event = new JSObject();
-            event.put("origin", currentOrigin);
-            event.put("message", json);
-            notifyListeners("providerRequest", event);
+    private static final class PendingReply {
+        final JavaScriptReplyProxy proxy;
+        final String origin;
+
+        PendingReply(JavaScriptReplyProxy proxy, String origin) {
+            this.proxy = proxy;
+            this.origin = origin;
         }
     }
 }

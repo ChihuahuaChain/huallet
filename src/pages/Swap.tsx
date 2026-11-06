@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Card, EmptyState, Input, Modal, Skeleton, Spinner
 import { useAddress, useBalances } from "@/hooks/queries";
 import { useCurveQuote, useCurveState, useDexAssets, useDexParams, useDexPools, useLaunchpadTokens } from "@/hooks/useDex";
 import { useLocale, useT } from "@/i18n";
-import type { ResolvedAsset } from "@/lib/assets";
+import { markedSymbol, type ResolvedAsset } from "@/lib/assets";
 import { CHIHUAHUA_CHAIN_ID } from "@/lib/chains/builtin";
 import type { ChainInfo } from "@/lib/chains/types";
 import { OSMOSIS_CHAIN_ID } from "@/lib/dex/osmosis";
@@ -29,10 +29,12 @@ export function parseAmount(v: string, decimals: number): { value: bigint | null
 }
 
 export function TokenButton({ asset, onClick }: { asset?: ResolvedAsset; onClick: () => void }) {
+  const t = useT();
   return (
     <button type="button" onClick={onClick} className="flex shrink-0 items-center gap-2 rounded-full border border-line bg-surface py-1.5 pl-1.5 pr-3 font-semibold hover:bg-surface-2">
       {asset ? <TokenIcon src={asset.coinImageUrl} symbol={asset.coinDenom} size={28} /> : <div className="size-7 rounded-full bg-surface-2" />}
       <span className="max-w-28 truncate">{asset?.coinDenom ?? "…"}</span>
+      {asset && !asset.verified && !asset.bridged && <Badge tone="warning" className="whitespace-nowrap">{t("assets.unverified")}</Badge>}
       <ChevronDown className="size-4 text-muted" />
     </button>
   );
@@ -83,7 +85,10 @@ export function TokenPicker({
             >
               <TokenIcon src={a?.coinImageUrl} symbol={a?.coinDenom ?? "?"} size={32} />
               <div className="min-w-0 flex-1">
-                <div className="font-semibold">{a?.coinDenom ?? shortAddress(d, 10, 4)}</div>
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <span className="truncate">{a?.coinDenom ?? shortAddress(d, 10, 4)}</span>
+                  {a && !a.verified && !a.bridged && <Badge tone="warning" className="shrink-0 whitespace-nowrap">{t("assets.unverified")}</Badge>}
+                </div>
                 <div className="truncate font-mono text-[11px] text-muted">{d === pinned ? pinnedLabel : shortAddress(d, 16, 8)}</div>
               </div>
               {!!balances[d] && a && <Amount amount={balances[d]} decimals={a.coinDecimals} className="text-sm" />}
@@ -221,6 +226,7 @@ function SwapPanel({ chain }: { chain: ChainInfo }) {
   else if (route?.exceedsMaxOrder) error = t("swap.error.maxOrder");
   else if (params.data?.circuitBreaker) error = t("swap.error.paused");
 
+  const unverified = t("assets.unverified");
   const impact = route?.priceImpact ?? 0;
   const valid = !!route && !!address && !error && route.received > 0n;
   const rate =
@@ -232,11 +238,16 @@ function SwapPanel({ chain }: { chain: ChainInfo }) {
     e.preventDefault();
     if (!valid || !route || !address || !params.data || !fromAsset || !toAsset) return;
     const denomInfo = Object.fromEntries(
-      [from, toDenom, HUAHUA].map((d) => [d, { symbol: assets[d]?.coinDenom ?? d, decimals: assets[d]?.coinDecimals ?? 0 }]),
+      [from, toDenom, HUAHUA].map((d) => {
+        const a = assets[d];
+        // The symbol of an unverified token is its creator's choice, so the review adds its denom.
+        const symbol = !a ? d : a.verified || a.bridged ? a.coinDenom : `${a.coinDenom} (${t("assets.unverified")}: ${shortAddress(d, 12, 6)})`;
+        return [d, { symbol, decimals: a?.coinDecimals ?? 0 }];
+      }),
     );
     requestTx({
       chain,
-      title: t("swap.confirmTitle", { from: fromAsset.coinDenom, to: toAsset.coinDenom }),
+      title: t("swap.confirmTitle", { from: markedSymbol(fromAsset, unverified), to: markedSymbol(toAsset, unverified) }),
       msgs: swapMsgs(route, address, params.data),
       denomInfo,
       onSuccess: () => setAmount(""),
@@ -310,7 +321,7 @@ function SwapPanel({ chain }: { chain: ChainInfo }) {
             {rate !== undefined && (
               <div className="flex justify-between gap-2">
                 <dt className="text-muted">{t("swap.rate")}</dt>
-                <dd className="tabular">1 {fromAsset.coinDenom} ≈ {rate.toLocaleString(locale, { maximumSignificantDigits: 6 })} {toAsset.coinDenom}</dd>
+                <dd className="tabular">1 {markedSymbol(fromAsset, unverified)} ≈ {rate.toLocaleString(locale, { maximumSignificantDigits: 6 })} {markedSymbol(toAsset, unverified)}</dd>
               </div>
             )}
             <div className="flex justify-between gap-2">
@@ -319,7 +330,7 @@ function SwapPanel({ chain }: { chain: ChainInfo }) {
             </div>
             <div className="flex justify-between gap-2">
               <dt className="text-muted">{t("swap.minReceived")}</dt>
-              <dd className="tabular"><Amount amount={route.minReceived} decimals={toAsset.coinDecimals} symbol={toAsset.coinDenom} /></dd>
+              <dd className="tabular"><Amount amount={route.minReceived} decimals={toAsset.coinDecimals} symbol={markedSymbol(toAsset, unverified)} /></dd>
             </div>
             <div className="flex justify-between gap-2">
               <dt className="text-muted">{t("swap.poolFee")}</dt>
@@ -327,7 +338,7 @@ function SwapPanel({ chain }: { chain: ChainInfo }) {
             </div>
             <div className="flex justify-between gap-2">
               <dt className="text-muted">{t("swap.route")}</dt>
-              <dd className="text-right">{[from, ...route.hops.map((h) => h.demandDenom)].map((d) => assets[d]?.coinDenom ?? "?").join(" → ")}</dd>
+              <dd className="text-right">{[from, ...route.hops.map((h) => h.demandDenom)].map((d) => (assets[d] ? markedSymbol(assets[d], unverified) : "?")).join(" → ")}</dd>
             </div>
           </dl>
         )}

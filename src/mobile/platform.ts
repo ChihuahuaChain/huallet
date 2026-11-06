@@ -5,6 +5,7 @@
 import { Preferences } from "@capacitor/preferences";
 import { memoryKV, type KV } from "@/lib/kv";
 import type { Platform } from "@/extension/background/core";
+import type { UiRequest } from "@/extension/shared/protocol";
 
 const PREFIX = "huallet:";
 
@@ -38,8 +39,26 @@ function prefsKV(): KV {
   };
 }
 
-export function mobilePlatform(onKeystoreChange: () => void): Platform {
+/** A wallet reset also ends the old account's sessions on sites visited in the in-app browser. */
+export function clearSitesOnReset(handleUi: (req: UiRequest) => Promise<unknown>, clearSiteData: () => Promise<void>) {
+  return async (req: UiRequest): Promise<unknown> => {
+    const result = await handleUi(req);
+    if (req.type === "reset") void clearSiteData();
+    return result;
+  };
+}
+
+export function mobilePlatform(onKeystoreChange: () => void, onApprovalLeft: (handle: unknown) => void): Platform {
+  let shown: { back: string; route: string } | undefined;
+  // Leaving the approval route any other way, such as the back button, counts as not answering.
+  window.addEventListener("hashchange", () => {
+    if (!shown || location.hash === shown.route) return;
+    const handle = shown;
+    shown = undefined;
+    onApprovalLeft(handle);
+  });
   return {
+    singleApprovalScreen: true,
     local: prefsKV(),
     session: memoryKV(),
     async readAppState(name) {
@@ -49,12 +68,16 @@ export function mobilePlatform(onKeystoreChange: () => void): Platform {
       await prefsAppStorage.setItem(name, value);
     },
     async openApproval(id) {
-      const back = location.hash || "#/";
-      location.hash = `#/approve/${id}`;
-      return back;
+      // The previous approval may still be on its way out when the next one opens.
+      const current = location.hash;
+      shown = { back: current && !current.startsWith("#/approve/") ? current : "#/", route: `#/approve/${id}` };
+      location.hash = shown.route;
+      return shown;
     },
-    closeApproval(back) {
-      location.hash = back as string;
+    closeApproval(handle) {
+      if (shown === handle) shown = undefined;
+      // Replaced, so going back later can't land on an approval that is already over.
+      location.replace((handle as { back: string }).back);
     },
     broadcastKeystoreChange() {
       onKeystoreChange();

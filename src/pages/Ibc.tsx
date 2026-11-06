@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowDown, CheckCircle2, Info } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Amount } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
@@ -13,7 +13,8 @@ import { fetchIbcChannel } from "@/lib/chains/registry";
 import { supportsFeature } from "@/lib/chains/types";
 import { getTransferChannel } from "@/lib/cosmos/rest";
 import { msg } from "@/lib/cosmos/tx";
-import { fromBaseUnits, toBaseUnits } from "@/lib/format";
+import { fromBaseUnits, memoLooksSecret, toBaseUnits } from "@/lib/format";
+import { reselectToken } from "@/lib/payreq";
 import { useAllChains, useSelectedChain } from "@/state/chains";
 import { feeReserveFor, useTokenOptions } from "./Send";
 
@@ -47,9 +48,13 @@ export function IbcPage() {
     if (ownDestAddress && !recipient) setRecipient(ownDestAddress);
   }, [ownDestAddress, recipient]);
 
+  const formSource = useRef(source.chainId);
   useEffect(() => {
-    if (bankOptions.length && !bankOptions.some((o) => o.key === tokenKey)) setTokenKey(bankOptions[0].key);
-  }, [bankOptions, tokenKey]);
+    const next = reselectToken(bankOptions, tokenKey, formSource.current !== source.chainId);
+    formSource.current = source.chainId;
+    if (next.clearAmount) setAmount("");
+    if (next.tokenKey !== undefined) setTokenKey(next.tokenKey);
+  }, [bankOptions, tokenKey, source.chainId]);
 
   const registryChannel = useQuery({
     queryKey: ["ibc-channel", source.registryName, dest?.registryName],
@@ -66,7 +71,13 @@ export function IbcPage() {
     staleTime: 5 * 60_000,
     retry: 1,
   });
-  const channelOk = onchain.data?.state === "STATE_OPEN" && (!onchain.data.counterpartyChainId || onchain.data.counterpartyChainId === dest?.chainId);
+  // The chain id is declared by whoever created the client: only the registry's channel is vetted,
+  // and it alone may go ahead when a client lookup fails or its type has no chain id.
+  const registryListed = !!dest && !useCustom && channelId === registryChannel.data?.sourceChannel;
+  const channelOpen = onchain.data?.state === "STATE_OPEN" && !!dest;
+  const channelOk = channelOpen && (onchain.data?.counterpartyChainId ? onchain.data.counterpartyChainId === dest?.chainId : registryListed);
+  const channelUnvetted = channelOk && !registryListed;
+  const channelUnknown = channelOpen && !onchain.data?.counterpartyChainId && !registryListed;
   const channelMismatch = onchain.data && onchain.data.counterpartyChainId && dest && onchain.data.counterpartyChainId !== dest.chainId;
 
   const token = bankOptions.find((o) => o.key === tokenKey);
@@ -86,7 +97,8 @@ export function IbcPage() {
     }
   }
 
-  const valid = !!dest && !!token && !!address && channelOk && !!recipient && !recipientCheck.error && parsed !== null && !amountError;
+  const memoSuspicious = memoLooksSecret(memo);
+  const valid = !!dest && !!token && !!address && channelOk && !!recipient && !recipientCheck.error && parsed !== null && !amountError && !memoSuspicious;
   const ibcEnabled = supportsFeature(source, "ibc-transfer");
 
   const submit = (e: FormEvent) => {
@@ -144,9 +156,19 @@ export function IbcPage() {
                 <Input value={customChannel} onChange={(e) => setCustomChannel(e.target.value)} placeholder="channel-0" className="h-9 font-mono" />
               )}
               {onchain.isLoading && channelId && <div className="flex items-center gap-2 text-muted"><Spinner className="size-4" /> {t("ibc.verifying")}</div>}
-              {channelOk && (
+              {channelOk && !channelUnvetted && (
                 <div className="flex items-center gap-1.5 text-success">
-                  <CheckCircle2 className="size-4" /> {t("ibc.verified", { chain: onchain.data?.counterpartyChainId ?? dest.chainId })}
+                  <CheckCircle2 className="size-4" /> {t("ibc.verified", { chain: dest.chainId })}
+                </div>
+              )}
+              {channelUnvetted && (
+                <div className="flex items-center gap-1.5 text-warning">
+                  <AlertTriangle className="size-4 shrink-0" /> {t("ibc.unvetted", { chain: dest.chainId })}
+                </div>
+              )}
+              {channelUnknown && (
+                <div className="flex items-center gap-1.5 text-danger">
+                  <AlertTriangle className="size-4 shrink-0" /> {t("ibc.unknownCounterparty")}
                 </div>
               )}
               {channelMismatch && (
@@ -187,7 +209,7 @@ export function IbcPage() {
             />
           </Field>
 
-          <Field label={t("send.memo")} hint={t("ibc.memoHint")}>
+          <Field label={t("send.memo")} hint={t("ibc.memoHint")} error={memoSuspicious ? t("send.memoSecret") : undefined}>
             <Input value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={256} autoComplete="off" spellCheck={false} />
           </Field>
 

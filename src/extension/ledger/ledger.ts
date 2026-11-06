@@ -141,11 +141,11 @@ export function readLedgerPubkey(account: number, index: number): Promise<string
   }, { allowChooser: true });
 }
 
-export function showAddressOnLedger(account: number, index: number): Promise<string> {
+export function showAddressOnLedger(account: number, index: number, prefix = "cosmos", opts = { allowChooser: true }): Promise<string> {
   return withTransport(async (t) => {
-    const r = await signerFor(t, "cosmos", account, index).showAddress(stringToPath(hdPathFor(LEDGER_COIN_TYPE, account, index)));
+    const r = await signerFor(t, prefix, account, index).showAddress(stringToPath(hdPathFor(LEDGER_COIN_TYPE, account, index)));
     return r.address;
-  }, { allowChooser: true });
+  }, opts);
 }
 
 export function signAminoWithLedger(

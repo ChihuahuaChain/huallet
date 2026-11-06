@@ -1,17 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Fingerprint } from "lucide-react";
+import { Fingerprint, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Mascot } from "@/components/Logo";
-import { Button, Modal, PasswordInput, Input } from "@/components/ui";
+import { Alert, Button, Modal, PasswordInput, Input } from "@/components/ui";
 import { useT } from "@/i18n";
 import { biometric, BiometricCancelledError } from "@/lib/biometric";
 import { WrongPasswordError } from "@/lib/crypto/vault";
 import { UnlockThrottledError } from "@/lib/keyring/keyring";
+import { Origin, useKeepAlive } from "@/extension/popup/Approve";
+import { bg } from "@/extension/popup/background";
 import { keyring } from "@/extension/popup/keyring";
+import type { Approval } from "@/extension/shared/protocol";
+import { useKeyring } from "@/extension/state/keyringStore";
 
-export function Unlock() {
+export function Unlock({ requestId }: { requestId?: string }) {
   const t = useT();
   const qc = useQueryClient();
+  const backupPending = useKeyring((s) => s.backupPending);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -20,6 +25,23 @@ export function Unlock() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [bioReady, setBioReady] = useState(false);
+  const [requestOrigin, setRequestOrigin] = useState("");
+  // The request waits in the background while the password is typed.
+  useKeepAlive(!!requestId);
+
+  useEffect(() => {
+    if (!requestId) return;
+    let current = true;
+    void bg<Approval>({ type: "getApproval", id: requestId }).then(
+      (a) => {
+        if (current) setRequestOrigin(a.origin);
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [requestId]);
 
   const bioUnlock = useCallback(async () => {
     const bio = biometric();
@@ -68,6 +90,7 @@ export function Unlock() {
     setError("");
     try {
       await keyring.unlock(password);
+      setBusy(false);
     } catch (err) {
       if (err instanceof WrongPasswordError) setError(t("unlock.wrong"));
       else if (err instanceof UnlockThrottledError) setError(t("unlock.throttled", { s: Math.ceil(err.retryInMs / 1000) }));
@@ -86,6 +109,12 @@ export function Unlock() {
         <Mascot size={240} className="mx-auto mb-6" lively />
         <h1 className="text-3xl font-bold">{t("unlock.title")}</h1>
         <p className="mt-1 text-muted">{t("unlock.subtitle")}</p>
+        {requestOrigin && (
+          <div className="mt-4 flex flex-col items-center gap-2">
+            <p className="text-sm text-muted">{t("unlock.requestFrom")}</p>
+            <Origin origin={requestOrigin} />
+          </div>
+        )}
         <form onSubmit={submit} className="mt-8 space-y-3 text-left">
           <PasswordInput
             ref={inputRef}
@@ -134,6 +163,7 @@ export function Unlock() {
       >
         <div className="space-y-3 text-sm">
           <p>{t("unlock.resetBody")}</p>
+          {backupPending && <Alert tone="danger" icon={<ShieldAlert className="size-4 text-danger" />}>{t("security.resetNotBackedUp")}</Alert>}
           <p className="font-medium">{t("unlock.resetType", { word: resetWord })}</p>
           <Input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoComplete="off" />
         </div>

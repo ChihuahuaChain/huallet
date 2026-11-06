@@ -4,7 +4,9 @@ import { SendAuthorization } from "cosmjs-types/cosmos/bank/v1beta1/authz";
 import { GenericAuthorization } from "cosmjs-types/cosmos/authz/v1beta1/authz";
 import { AuthorizationType, StakeAuthorization } from "cosmjs-types/cosmos/staking/v1beta1/authz";
 import type { Any } from "cosmjs-types/google/protobuf/any";
-import { aminoTypes, computeFee, msg, msgsToJson, summarize } from "./tx";
+import { AuthInfo, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
+import { DIRECT_SWAP_TYPE_URL } from "../dex/huahuaswap";
+import { aminoSignExtras, aminoTypes, computeFee, directSignExtras, isGasOutlier, msg, msgsToJson, summarize, summarizeAmino } from "./tx";
 
 const execute = (msg: Uint8Array, funds: Array<{ denom: string; amount: string }> = []) => ({
   typeUrl: "/cosmwasm.wasm.v1.MsgExecuteContract",
@@ -152,5 +154,117 @@ describe("computeFee", () => {
   it("handles 18-decimal gas prices exactly", () => {
     const adydx = { coinDenom: "DYDX", coinMinimalDenom: "adydx", coinDecimals: 18, gasPriceStep: { low: 12500000000, average: 12500000000, high: 20000000000 } };
     expect(computeFee(adydx, "high", 200000)).toEqual({ amount: [{ denom: "adydx", amount: "4000000000000000" }], gas: "200000" });
+  });
+});
+
+describe("summarize contract message text", () => {
+  const LOSSY = '{"transfer":{"recipient":"a","amount":"1","recipient":"b"},"n":12345678901234567890}';
+
+  it("keeps duplicate keys and big numbers exactly as sent", () => {
+    const s = summarize(execute(toUtf8(LOSSY)));
+    expect(s.kind).toBe("contract-execute");
+    expect(s.fields.msg).toBe(LOSSY);
+    expect(JSON.parse(msgsToJson([execute(toUtf8(LOSSY))]))[0].msg).toBe(LOSSY);
+  });
+
+  it("does not present a message that parsing altered as a token send", () => {
+    const text = '{"transfer":{"recipient":"a","amount":"1","recipient":"b"}}';
+    expect(summarize(execute(toUtf8(text))).kind).toBe("contract-execute");
+  });
+
+  it("keeps readable JSON in the raw view when parsing lost nothing", () => {
+    const text = '{"claim":{"epochs":[151]}}';
+    expect(JSON.parse(msgsToJson([execute(toUtf8(text))]))[0].msg).toEqual({ claim: { epochs: [151] } });
+  });
+
+  it("shows the message of curve buys and sells", () => {
+    const funds = [{ denom: "uhuahua", amount: "5" }];
+    for (const [text, kind] of [['{"buy":{"min_out":"9"}}', "curve-buy"], ['{"sell":{"min_out":"9"}}', "curve-sell"]]) {
+      expect(summarize(execute(toUtf8(text), funds))).toMatchObject({ kind, fields: { contract: "chihuahua1contract", msg: text } });
+    }
+  });
+});
+
+describe("summarize MsgDirectSwap", () => {
+  const swap = (orderPrice: string) => ({
+    typeUrl: DIRECT_SWAP_TYPE_URL,
+    value: { swapRequesterAddress: "a", poolId: 1n, swapTypeId: 1, offerCoin: { denom: "uhuahua", amount: "5" }, demandCoinDenom: "uatom", orderPrice },
+  });
+
+  it("shows the limit price as a decimal", () => {
+    expect(summarize(swap("1500000000000000000")).fields.limitPrice).toBe("1.5");
+    expect(summarize(swap("0.25")).fields.limitPrice).toBe("0.25");
+    expect(summarize(swap("")).fields).not.toHaveProperty("limitPrice");
+  });
+});
+
+describe("summarizeAmino MsgGrant", () => {
+  const grant = (authorization: unknown) => ({
+    type: "cosmos-sdk/MsgGrant",
+    value: { granter: "a", grantee: "chihuahua1grantee", grant: { authorization } },
+  });
+
+  it("decodes a SendAuthorization with its limit and allow list", () => {
+    const s = summarizeAmino(grant({ type: "cosmos-sdk/SendAuthorization", value: { spend_limit: [{ denom: "uhuahua", amount: "7" }], allow_list: ["chihuahua1to"] } }));
+    expect(s).toMatchObject({ kind: "grant-risky", fields: { grantee: "chihuahua1grantee", limit: "7 uhuahua", scope: "allow=chihuahua1to" } });
+    expect(summarizeAmino(grant({ type: "cosmos-sdk/SendAuthorization", value: {} })).fields.limit).toBe("unlimited");
+  });
+
+  it("marks any grant it can't decode as dangerous", () => {
+    expect(summarizeAmino(grant({ type: "dummy/Authorization", value: {} }))).toMatchObject({
+      kind: "grant-risky",
+      fields: { grantee: "chihuahua1grantee", authz: "dummy/Authorization", scope: "undecodable" },
+    });
+    expect(summarizeAmino({ type: "cosmos-sdk/MsgGrant", value: null as never }).kind).toBe("grant-risky");
+    expect(summarizeAmino({ type: "dummy/Msg", value: {} }).kind).toBe("unknown");
+  });
+});
+
+describe("sign extras", () => {
+  const doc = (extra: object, fee: object = {}) => ({ chain_id: "c", account_number: "0", sequence: "0", memo: "", msgs: [], fee: { amount: [], gas: "1", ...fee }, ...extra });
+
+  it("reports nothing when nothing is set", () => {
+    expect(directSignExtras(TxBody.fromPartial({}), AuthInfo.fromPartial({ fee: { gasLimit: 1n } }))).toEqual({});
+    expect(aminoSignExtras(doc({}))).toEqual({});
+  });
+
+  it("reads fee payer, granter, tip, unordered and extension options from a direct doc", () => {
+    const body = TxBody.fromPartial({
+      unordered: true,
+      extensionOptions: [{ typeUrl: "/dummy.Critical", value: new Uint8Array() }],
+      nonCriticalExtensionOptions: [{ typeUrl: "/dummy.Optional", value: new Uint8Array() }],
+    });
+    const authInfo = AuthInfo.fromPartial({ fee: { payer: "p", granter: "g", gasLimit: 1n }, tip: { amount: [{ denom: "uhuahua", amount: "3" }], tipper: "t" } });
+    expect(directSignExtras(body, authInfo)).toEqual({
+      feePayer: "p",
+      feeGranter: "g",
+      tip: { amount: [{ denom: "uhuahua", amount: "3" }], tipper: "t" },
+      unordered: true,
+      extensionOptions: ["/dummy.Critical", "/dummy.Optional"],
+    });
+  });
+
+  it("reads the same from an amino doc and tolerates odd shapes", () => {
+    const odd = doc({ tip: { amount: [{ denom: "uhuahua", amount: "3" }, 5], tipper: "t" }, unordered: true, extension_options: [{ type: "dummy/Opt" }], non_critical_extension_options: "x" }, { payer: "p", granter: { a: 1 } });
+    expect(aminoSignExtras(odd)).toEqual({
+      feePayer: "p",
+      feeGranter: '{"a":1}',
+      tip: { amount: [{ denom: "uhuahua", amount: "3" }], tipper: "t" },
+      unordered: true,
+      extensionOptions: ['{"type":"dummy/Opt"}', "x"],
+    });
+  });
+});
+
+describe("isGasOutlier", () => {
+  it("flags estimates out of proportion to the message count", () => {
+    expect(isGasOutlier(50_000_000, 1)).toBe(true);
+    expect(isGasOutlier(10_000_000, 2)).toBe(true);
+    expect(isGasOutlier(1, 0)).toBe(false);
+  });
+
+  it("leaves heavy contract calls and large batches alone", () => {
+    expect(isGasOutlier(2_500_000, 1)).toBe(false);
+    expect(isGasOutlier(30_000_000, 100)).toBe(false);
   });
 });

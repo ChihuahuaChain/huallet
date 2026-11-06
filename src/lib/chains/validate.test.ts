@@ -15,6 +15,28 @@ describe("validateChainInfo", () => {
     expect(() => validateChainInfo({ ...base, chainSymbolImageUrl: "http://x/y.png" })).toThrow();
     expect(() => validateChainInfo({ ...base, currencies: [{ ...base.currencies[0], coinDecimals: 99 }] })).toThrow();
   });
+  it("requires image URLs to be strings", () => {
+    const base = BUILTIN_CHAINS[0];
+    expect(() => validateChainInfo({ ...base, chainSymbolImageUrl: ["https://x/y.png"] })).toThrow(/chainSymbolImageUrl/);
+    expect(() => validateChainInfo({ ...base, chainSymbolImageUrl: 1 })).toThrow(/chainSymbolImageUrl/);
+    expect(() => validateChainInfo({ ...base, currencies: [{ ...base.currencies[0], coinImageUrl: ["https://x/y.png"] }] })).toThrow(/coinImageUrl/);
+    expect(validateChainInfo({ ...base, chainSymbolImageUrl: undefined }).chainSymbolImageUrl).toBeUndefined();
+  });
+  it("keeps only known bech32Config keys with string values", () => {
+    const base = BUILTIN_CHAINS[0];
+    const config = validateChainInfo({
+      ...base,
+      bech32Config: { bech32PrefixAccAddr: "abc", bech32PrefixValAddr: "abcval", bech32PrefixConsAddr: 7, extra: "x", __proto__: { y: 1 } },
+    }).bech32Config;
+    expect(config).toEqual({
+      bech32PrefixAccAddr: "abc",
+      bech32PrefixAccPub: "abcpub",
+      bech32PrefixValAddr: "abcval",
+      bech32PrefixValPub: "abcvaloperpub",
+      bech32PrefixConsAddr: "abcvalcons",
+      bech32PrefixConsPub: "abcvalconspub",
+    });
+  });
   it("accepts 18-decimal gas prices and rejects non-finite ones", () => {
     const base = BUILTIN_CHAINS[0];
     const fee = (step: { low: number; average: number; high: number }) => ({ ...base, feeCurrencies: [{ ...base.feeCurrencies[0], gasPriceStep: step }] });

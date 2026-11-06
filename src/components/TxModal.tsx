@@ -12,6 +12,7 @@ import {
   explainTxError,
   msgsToJson,
   signAndBroadcast,
+  isGasOutlier,
   simulate,
   summarize,
   type BroadcastResult,
@@ -84,6 +85,9 @@ function MsgRow({ s, chain, denomInfo }: { s: MsgSummary; chain: ChainInfo; deno
           </span>
         ))}
       </div>
+      {s.kind === "cw20-send" && s.coins?.map((c, i) => (
+        <p key={i} className="mt-1 text-right font-mono text-xs text-muted">{c.amount} {t("tx.baseUnits")}</p>
+      ))}
       <dl className="mt-2 space-y-1 text-sm">
         {Object.entries(s.fields).map(([k, v]) => (
           <div key={k} className="flex justify-between gap-3">
@@ -299,6 +303,7 @@ function TxModal({ request, onClose }: { request: TxRequest; onClose: () => void
               </span>
             )}
           </div>
+          {!!gasLimit && isGasOutlier(gasLimit, msgs.length) && <Alert tone="warning">{t("tx.gasOutlier")}</Alert>}
           {fees && (
             <div className="grid grid-cols-3 gap-2">
               {(["low", "average", "high"] as FeeLevel[]).map((l) => {

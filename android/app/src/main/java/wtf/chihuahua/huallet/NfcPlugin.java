@@ -30,6 +30,8 @@ public class NfcPlugin extends Plugin {
 
     private boolean reading;
     private boolean emulating;
+    private boolean paused;
+    private byte[] emulatedMessage;
 
     private NfcAdapter adapter() {
         return NfcAdapter.getDefaultAdapter(getContext());
@@ -58,9 +60,12 @@ public class NfcPlugin extends Plugin {
         }
         try {
             NdefMessage msg = new NdefMessage(NdefRecord.createUri(Uri.parse(uri)));
-            NdefHceService.TAG.setMessage(msg.toByteArray());
+            emulatedMessage = msg.toByteArray();
             emulating = true;
-            preferOurService(true);
+            if (!paused) {
+                NdefHceService.TAG.setMessage(emulatedMessage);
+                preferOurService(true);
+            }
             call.resolve();
         } catch (Exception e) {
             call.reject("Could not start NFC: " + e.getMessage(), e);
@@ -101,21 +106,31 @@ public class NfcPlugin extends Plugin {
 
     @Override
     protected void handleOnResume() {
+        paused = false;
         if (reading) enableReader();
-        if (emulating) preferOurService(true);
+        if (emulating) {
+            NdefHceService.TAG.setMessage(emulatedMessage);
+            preferOurService(true);
+        }
     }
 
     @Override
     protected void handleOnPause() {
+        paused = true;
         NfcAdapter a = adapter();
         if (a != null && reading) a.disableReaderMode(getActivity());
-        if (emulating) preferOurService(false);
+        if (emulating) {
+            // Answer no reader while the Receive screen isn't in front.
+            NdefHceService.TAG.setMessage(null);
+            preferOurService(false);
+        }
     }
 
     private void stopEmulating() {
         NdefHceService.TAG.setMessage(null);
         if (emulating) preferOurService(false);
         emulating = false;
+        emulatedMessage = null;
     }
 
     private void preferOurService(boolean on) {

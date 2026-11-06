@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useEffect } from "react";
-import { createHashRouter, Navigate, Outlet, RouterProvider } from "react-router-dom";
+import { createHashRouter, Navigate, Outlet, RouterProvider, useMatch } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { Mascot } from "@/components/Logo";
 import { RouteError } from "@/components/RouteError";
@@ -50,12 +50,14 @@ function useActivityPing(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let last = 0;
+    // A site opens the approval screen, so its appearing says nothing about the user being there.
+    const opensForSite = window.location.hash.startsWith("#/approve/");
     const ping = () => {
       if (Date.now() - last < 20_000) return;
       last = Date.now();
       bg({ type: "activity" }).catch(() => {});
     };
-    ping();
+    if (!opensForSite) ping();
     const events = ["pointerdown", "keydown", "wheel"] as const;
     for (const e of events) window.addEventListener(e, ping, { passive: true });
     return () => events.forEach((e) => window.removeEventListener(e, ping));
@@ -99,6 +101,7 @@ function Gate() {
   const refresh = useKeyring((s) => s.refresh);
   const key = useSelectedKey();
   const backend = useWallet((s) => s.backend);
+  const request = useMatch("/approve/:id");
   useActivityPing(status === "unlocked");
 
   useEffect(() => {
@@ -112,7 +115,7 @@ function Gate() {
 
   if (status === "loading") return <Splash />;
   if (status === "no-vault") return isPopupView() ? <OpenInTab /> : <Onboarding />;
-  if (status === "locked") return <Unlock />;
+  if (status === "locked") return <Unlock requestId={request?.params.id} />;
   if (!backend || backend.id !== `local:${key?.id}`) return <Splash />;
   return <Outlet />;
 }

@@ -11,7 +11,7 @@ import { stakeCurrencyOf } from "@/lib/chains/types";
 import { formatPercent, toNumber } from "@/lib/format";
 import { useSortPref } from "@/state/settings";
 import { RestakeRewardsButton } from "@/components/RestakeRewardsButton";
-import { claimAll, UnsupportedChainsNote } from "./Dashboard";
+import { claimAll, UnreadableStakingNote, UnsupportedChainsNote } from "./Dashboard";
 import { NymStakeEntry } from "./NymStake";
 
 const STAKE_SORTS = ["default", "nameAsc", "nameDesc", "staked", "rewards", "apr"] as const;
@@ -64,6 +64,7 @@ export function StakeOverview() {
       </div>
 
       <UnsupportedChainsNote chains={unsupported} />
+      <UnreadableStakingNote staking={overview} />
       <NymStakeEntry chains={chains} />
 
       <div className="flex justify-end">
@@ -97,7 +98,7 @@ export function StakeOverview() {
                   {s.apr === undefined ? <Skeleton className="h-4 w-12" /> : s.apr === null ? "—" : formatPercent(s.apr, locale, 1)}
                 </div>
                 <div className="hidden md:block">
-                  {s.isLoading ? <Skeleton className="h-4 w-24" /> : <Amount amount={s.staked} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="text-sm font-semibold" />}
+                  {s.isLoading ? <Skeleton className="h-4 w-24" /> : s.failed ? <span className="text-sm text-warning">{t("stake.unavailable")}</span> : <Amount amount={s.staked} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="text-sm font-semibold" />}
                   <div className="text-xs text-muted"><Fiat value={fiat(s.staked, i)} /></div>
                 </div>
                 <div className="hidden md:block">

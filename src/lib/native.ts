@@ -39,16 +39,23 @@ export interface LedgerNative {
   close(): Promise<void>;
 }
 
+/** Copies a secret with OS-level handling: marked sensitive and cleared later without the page's help. */
+export interface SensitiveClipboard {
+  copy(text: string, clearAfterMs: number): Promise<void>;
+}
+
 let cameraScan = false;
 let nfc: Nfc | null = null;
 let screen: Screen | null = null;
 let ledger: LedgerNative | null = null;
+let clipboard: SensitiveClipboard | null = null;
 
-export function setNative(n: { cameraScan?: boolean; nfc?: Nfc; screen?: Screen; ledger?: LedgerNative }) {
+export function setNative(n: { cameraScan?: boolean; nfc?: Nfc; screen?: Screen; ledger?: LedgerNative; clipboard?: SensitiveClipboard }) {
   cameraScan = n.cameraScan ?? cameraScan;
   nfc = n.nfc ?? nfc;
   screen = n.screen ?? screen;
   ledger = n.ledger ?? ledger;
+  clipboard = "clipboard" in n ? (n.clipboard ?? null) : clipboard;
 }
 
 /** Whether Send offers the in-app camera QR scanner. */
@@ -56,3 +63,4 @@ export const canScanQr = () => cameraScan;
 export const nfcApi = () => nfc;
 export const screenApi = () => screen;
 export const ledgerNativeApi = () => ledger;
+export const sensitiveClipboardApi = () => clipboard;

@@ -10,21 +10,23 @@ import { extApi } from "@/lib/kv";
 import { useAllChains } from "@/state/chains";
 import type { Approval, ApprovalMsg } from "../shared/protocol";
 import { signAminoWithLedger } from "../ledger/ledger";
+import { armDelay, watchArming } from "./arming";
 import { bg } from "./background";
 import { useSelectedKey } from "../state/keyringStore";
 
-function useKeepAlive() {
+export function useKeepAlive(active = true) {
   useEffect(() => {
+    if (!active) return;
     const port = extApi()?.runtime.connect({ name: "huallet-approval" });
     const timer = setInterval(() => port?.postMessage("ping"), 20_000);
     return () => {
       clearInterval(timer);
       port?.disconnect();
     };
-  }, []);
+  }, [active]);
 }
 
-function Origin({ origin }: { origin: string }) {
+export function Origin({ origin }: { origin: string }) {
   const host = (() => {
     try {
       return new URL(origin).host;
@@ -33,9 +35,10 @@ function Origin({ origin }: { origin: string }) {
     }
   })();
   return (
-    <div className="flex items-center justify-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-sm">
-      <Globe className="size-4 text-muted" />
-      <span className="font-semibold">{host}</span>
+    <div className="flex max-w-full items-center justify-center gap-2 rounded-2xl border border-line bg-surface px-3 py-1.5 text-sm">
+      <Globe className="size-4 shrink-0 text-muted" />
+      {/* The whole host stays visible: a long one must not hide its registrable domain. */}
+      <span className="min-w-0 break-all font-semibold">{host}</span>
       {origin.startsWith("http://") && <Badge tone="warning">http</Badge>}
     </div>
   );
@@ -61,18 +64,12 @@ function Layout({ icon, title, origin, children, footer }: { icon: ReactNode; ti
   );
 }
 
-function prettyJson(s: string) {
-  try {
-    return JSON.stringify(JSON.parse(s), null, 2);
-  } catch {
-    return s;
-  }
-}
+/** Fields stating the authority being granted, or who receives funds or authority, are never shortened. */
+const WHOLE_FIELDS = new Set(["authz", "scope", "limit", "to", "grantee", "contract"]);
 
-/** Fields stating the authority being granted are never shortened. */
-const WHOLE_FIELDS = new Set(["authz", "scope", "limit"]);
+const VOTE_OPTIONS = new Set(["1", "2", "3", "4"]);
 
-function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
+export function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
   const t = useT();
   const locale = useLocale();
   const chains = useAllChains();
@@ -97,14 +94,14 @@ function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
         {Object.entries(m.fields).filter(([k]) => k !== "msg").map(([k, v]) => (
           <div key={k} className="flex justify-between gap-3">
             <dt className="text-muted">{t(`tx.field.${k}` as MessageKey)}</dt>
-            <dd className="min-w-0 break-all text-right font-mono">{v.length > 40 && !WHOLE_FIELDS.has(k) ? shortAddress(v, 14, 8) : v}</dd>
+            <dd className="min-w-0 break-all text-right font-mono">{k === "option" && VOTE_OPTIONS.has(v) ? t(`gov.option.${v}` as MessageKey) : v.length > 40 && !WHOLE_FIELDS.has(k) ? shortAddress(v, 14, 8) : v}</dd>
           </div>
         ))}
       </dl>
       {m.fields.msg && (
         <div className="mt-2 text-xs">
           <div className="text-muted">{t("tx.field.msg")}</div>
-          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-surface-2 p-2 font-mono text-[11px]">{prettyJson(m.fields.msg)}</pre>
+          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-surface-2 p-2 font-mono text-[11px]">{m.fields.msg}</pre>
         </div>
       )}
     </div>
@@ -113,11 +110,25 @@ function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
 
 export function Approve() {
   const { id = "" } = useParams();
+  // Keyed: nothing from one request's screen, such as a click in progress, may carry over to the next.
+  return <ApproveRequest key={id} id={id} />;
+}
+
+/** When this page last answered a request: where approvals share one screen, the next one replaces it under the finger. */
+let lastAnswerAt: number | undefined;
+
+function ApproveRequest({ id }: { id: string }) {
   const t = useT();
   useKeepAlive();
   const approval = useQuery({ queryKey: ["approval", id], queryFn: () => bg<Approval>({ type: "getApproval", id }), retry: false, staleTime: Infinity });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // A page chooses when this screen appears, so a click already on its way must not land on Approve.
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!approval.data) return;
+    return watchArming(setArmed, armDelay(lastAnswerAt, Date.now()));
+  }, [approval.data]);
 
   const respond = async (approved: boolean) => {
     setBusy(true);
@@ -128,6 +139,7 @@ export function Approve() {
       if (approved && a?.type === "sign" && a.ledger && a.signDoc) {
         result = await signAminoWithLedger(a.signDoc, a.signer, a.ledger.prefix, a.ledger.hdAccount, a.ledger.hdIndex, { allowChooser: true });
       }
+      lastAnswerAt = Date.now();
       await bg({ type: "resolveApproval", id, approved, result });
       window.close();
     } catch (e) {
@@ -163,7 +175,7 @@ export function Approve() {
       <Button variant="secondary" block disabled={busy} onClick={() => respond(false)}>
         {t("common.reject")}
       </Button>
-      <Button block loading={busy} onClick={() => respond(true)} icon={a.type === "sign" && a.ledger ? <Usb className="size-4" /> : undefined}>
+      <Button block loading={busy} disabled={!armed} onClick={() => respond(true)} icon={a.type === "sign" && a.ledger ? <Usb className="size-4" /> : undefined}>
         {a.type === "sign" ? (a.ledger ? t("ext.approve.signLedger") : t("ext.approve.sign")) : t("ext.approve.approve")}
       </Button>
     </>
@@ -237,6 +249,15 @@ function SuggestApproval({ a, footer, error }: { a: Extract<Approval, { type: "s
   );
 }
 
+function ExtraRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3 text-sm">
+      <span className="shrink-0 text-muted">{label}</span>
+      <span className="min-w-0 break-all text-right font-mono text-xs">{children}</span>
+    </div>
+  );
+}
+
 function SignApproval({ a, footer, error }: { a: Extract<Approval, { type: "sign" }>; footer: ReactNode; error: ReactNode }) {
   const t = useT();
   const locale = useLocale();
@@ -293,6 +314,19 @@ function SignApproval({ a, footer, error }: { a: Extract<Approval, { type: "sign
               <span className="text-muted">{t("tx.fee")}</span>
               <span className="tabular text-xs font-semibold">{a.fee.amount.map(fmtCoin).join(" + ") || "0"} · gas {Number(a.fee.gas).toLocaleString(locale)}</span>
             </div>
+          )}
+          {a.extras?.feePayer && <ExtraRow label={t("tx.feePayer")}>{a.extras.feePayer}</ExtraRow>}
+          {a.extras?.feeGranter && <ExtraRow label={t("tx.feeGranter")}>{a.extras.feeGranter}</ExtraRow>}
+          {a.extras?.tip && <ExtraRow label={t("tx.tip")}>{a.extras.tip.amount.map(fmtCoin).join(" + ") || "0"}</ExtraRow>}
+          {a.extras?.tip?.tipper && <ExtraRow label={t("tx.tipper")}>{a.extras.tip.tipper}</ExtraRow>}
+          {a.extras?.unordered && <Alert tone="info">{t("ext.approve.unordered")}</Alert>}
+          {a.extras?.extensionOptions && (
+            <Alert tone="danger" icon={<AlertTriangle className="size-4 text-danger" />}>
+              {t("ext.approve.extensionOptions")}
+              <ul className="mt-1 break-all font-mono text-[11px]">
+                {a.extras.extensionOptions.map((o, i) => <li key={i}>{o}</li>)}
+              </ul>
+            </Alert>
           )}
           {a.messages.some((m) => m.kind === "unknown") && (
             <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />}>{t("ext.approve.unknownMsg")}</Alert>

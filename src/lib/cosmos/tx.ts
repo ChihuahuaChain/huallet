@@ -1,4 +1,4 @@
-import { encodeSecp256k1Pubkey } from "@cosmjs/amino";
+import { encodeSecp256k1Pubkey, type AminoMsg, type StdSignDoc } from "@cosmjs/amino";
 import { fromUtf8, toBase64, toUtf8 } from "@cosmjs/encoding";
 import { encodePubkey, Registry, type AccountData, type EncodeObject, type GeneratedType, type OfflineSigner } from "@cosmjs/proto-signing";
 import {
@@ -23,7 +23,7 @@ import { AuthInfo, TxBody, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx";
 import type { ChainInfo, FeeCurrency } from "../chains/types";
 import { feeCurrencyOf } from "../chains/types";
-import { toBaseUnits } from "../format";
+import { fromBaseUnits, toBaseUnits } from "../format";
 import { DIRECT_SWAP_TYPE_URL } from "../dex/huahuaswap";
 import { directSwapAminoConverter, MsgDirectSwap } from "../dex/msgDirectSwap";
 import {
@@ -133,6 +133,14 @@ export function computeFee(currency: FeeCurrency, level: FeeLevel, gasLimit: num
   return { amount: [{ denom: currency.coinMinimalDenom, amount: amount.toString() }], gas: String(gasLimit) };
 }
 
+// Generous per message: a warning, not a cap, so a heavy contract call can still go through.
+const GAS_OUTLIER_PER_MSG = 3_000_000;
+
+/** True when a gas limit is out of proportion to the transaction, as from a bad or hostile endpoint. */
+export function isGasOutlier(gasLimit: number, msgCount: number): boolean {
+  return gasLimit > GAS_OUTLIER_PER_MSG * Math.max(msgCount, 1);
+}
+
 export interface Simulation {
   gasUsed: number;
   gasLimit: number;
@@ -215,7 +223,7 @@ const GENERIC_AUTHORIZATION = "/cosmos.authz.v1beta1.GenericAuthorization";
 const MSG_GRANT = "/cosmos.authz.v1beta1.MsgGrant";
 const MSG_REVOKE = "/cosmos.authz.v1beta1.MsgRevoke";
 
-/** REStake grants expire after one year, matching the restake.app / Leap default. */
+/** REStake grants expire after one year, matching the restake.app default. */
 export const RESTAKE_GRANT_DURATION_SECONDS = 365 * 24 * 60 * 60;
 
 /** The two message type URLs an auto-compound (REStake) grant authorizes a validator's bot to send. */
@@ -346,13 +354,27 @@ export interface MsgSummary {
 }
 
 /** A CosmWasm execute message is JSON by convention, not by protocol. */
-function parseContractMsg(msg: Uint8Array): unknown {
+function contractMsgText(msg: Uint8Array): string | undefined {
   try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(msg));
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(msg);
   } catch {
     return undefined;
   }
 }
+
+function parseContractMsg(text: string | undefined): unknown {
+  try {
+    return text === undefined ? undefined : JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Parsing drops duplicate keys and rounds big numbers, so only text that survives it unchanged may be read as parsed. */
+const isExactJson = (text: string | undefined, parsed: unknown) => JSON.stringify(parsed) === text;
+
+/** An sdk.Dec travels as 18-decimal atomics in protobuf, and may carry its own point in JSON. */
+const decText = (v: string) => (/^\d+$/.test(v) ? fromBaseUnits(v, 18) : v);
 
 /** Matches only the two authorizations built by msg.grantRestake. */
 function restakeShape(auth: Any): { authz: string; validator?: string } | undefined {
@@ -412,18 +434,20 @@ export function summarize(m: EncodeObject): MsgSummary {
       return { kind: "send", typeUrl: m.typeUrl, fields: { to: String(v.toAddress) }, coins: (v.amount as unknown[]).map(coin) };
     case "/cosmwasm.wasm.v1.MsgExecuteContract": {
       const exec = v as unknown as MsgExecuteContract;
-      const raw = parseContractMsg(exec.msg);
+      const text = contractMsgText(exec.msg);
+      const raw = parseContractMsg(text);
+      const exact = isExactJson(text, raw);
       if (raw === undefined) return { kind: "unknown", typeUrl: m.typeUrl, fields: { contract: exec.contract } };
       const parsed = (raw && typeof raw === "object" ? raw : {}) as { buy?: unknown; sell?: unknown; transfer?: { recipient?: unknown; amount?: unknown } };
       if (parsed.buy && exec.funds.length === 1) {
-        return { kind: "curve-buy", typeUrl: m.typeUrl, fields: { contract: exec.contract }, coins: exec.funds.map((c) => ({ denom: c.denom, amount: c.amount })) };
+        return { kind: "curve-buy", typeUrl: m.typeUrl, fields: { contract: exec.contract, msg: text! }, coins: exec.funds.map((c) => ({ denom: c.denom, amount: c.amount })) };
       }
       if (parsed.sell && exec.funds.length === 1) {
-        return { kind: "curve-sell", typeUrl: m.typeUrl, fields: { contract: exec.contract }, coins: exec.funds.map((c) => ({ denom: c.denom, amount: c.amount })) };
+        return { kind: "curve-sell", typeUrl: m.typeUrl, fields: { contract: exec.contract, msg: text! }, coins: exec.funds.map((c) => ({ denom: c.denom, amount: c.amount })) };
       }
       // Attached funds leave the signer, so such a call is shown as a contract call, not a token send.
       const transfer = parsed.transfer;
-      if (transfer && exec.funds.length === 0 && typeof transfer.recipient === "string" && typeof transfer.amount === "string") {
+      if (exact && transfer && exec.funds.length === 0 && typeof transfer.recipient === "string" && typeof transfer.amount === "string") {
         return {
           kind: "cw20-send",
           typeUrl: m.typeUrl,
@@ -431,7 +455,7 @@ export function summarize(m: EncodeObject): MsgSummary {
           coins: [{ denom: `cw20:${exec.contract}`, amount: transfer.amount }],
         };
       }
-      const nym = mixnetAction(exec.contract, raw);
+      const nym = exact ? mixnetAction(exec.contract, raw) : undefined;
       if (nym) {
         return {
           kind: nym.kind,
@@ -443,7 +467,7 @@ export function summarize(m: EncodeObject): MsgSummary {
       return {
         kind: "contract-execute",
         typeUrl: m.typeUrl,
-        fields: { contract: exec.contract, msg: JSON.stringify(raw) },
+        fields: { contract: exec.contract, msg: text! },
         coins: exec.funds.length ? exec.funds.map((c) => ({ denom: c.denom, amount: c.amount })) : undefined,
       };
     }
@@ -484,11 +508,11 @@ export function summarize(m: EncodeObject): MsgSummary {
         coins: [coin(v.token)],
       };
     case DIRECT_SWAP_TYPE_URL: {
-      const d = v as unknown as { poolId: bigint; offerCoin: { denom: string; amount: string }; demandCoinDenom: string };
+      const d = v as unknown as { poolId: bigint; offerCoin: { denom: string; amount: string }; demandCoinDenom: string; orderPrice?: string };
       return {
         kind: "swap",
         typeUrl: m.typeUrl,
-        fields: { pool: String(d.poolId), receive: d.demandCoinDenom },
+        fields: { pool: String(d.poolId), receive: d.demandCoinDenom, ...(d.orderPrice ? { limitPrice: decText(d.orderPrice) } : {}) },
         coins: [{ denom: d.offerCoin.denom, amount: d.offerCoin.amount }],
       };
     }
@@ -525,11 +549,70 @@ export function summarize(m: EncodeObject): MsgSummary {
   }
 }
 
+/** An Amino message for approval. A grant that can't be decoded states an unknown authority, so it never reads as harmless. */
+export function summarizeAmino(m: AminoMsg): MsgSummary {
+  try {
+    return summarize(aminoTypes.fromAmino(m));
+  } catch {
+    if (m.type !== "cosmos-sdk/MsgGrant") return { kind: "unknown", typeUrl: m.type, fields: {} };
+    const v = (m.value ?? {}) as { grantee?: unknown; grant?: { authorization?: { type?: unknown } } };
+    return {
+      kind: "grant-risky",
+      typeUrl: MSG_GRANT,
+      fields: { grantee: String(v.grantee), authz: String(v.grant?.authorization?.type ?? "none"), scope: "undecodable" },
+    };
+  }
+}
+
+/** What a sign doc sets beyond its messages, memo and fee amount. */
+export interface SignExtras {
+  feePayer?: string;
+  feeGranter?: string;
+  tip?: { amount: Array<{ denom: string; amount: string }>; tipper?: string };
+  unordered?: boolean;
+  extensionOptions?: string[];
+}
+
+export function directSignExtras(body: TxBody, authInfo: AuthInfo): SignExtras {
+  const options = [...body.extensionOptions, ...body.nonCriticalExtensionOptions].map((o) => o.typeUrl);
+  return {
+    feePayer: authInfo.fee?.payer || undefined,
+    feeGranter: authInfo.fee?.granter || undefined,
+    tip: authInfo.tip && { amount: authInfo.tip.amount.map((c) => ({ denom: c.denom, amount: c.amount })), tipper: authInfo.tip.tipper || undefined },
+    unordered: body.unordered || undefined,
+    extensionOptions: options.length ? options : undefined,
+  };
+}
+
+/** Sign doc values come from the page and are signed as given, so odd shapes are shown, not dropped. */
+const looseText = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : typeof v === "string" ? v : JSON.stringify(v));
+
+export function aminoSignExtras(doc: StdSignDoc): SignExtras {
+  const fee = doc.fee as unknown as { payer?: unknown; granter?: unknown };
+  const d = doc as unknown as { tip?: { amount?: unknown; tipper?: unknown } | null; unordered?: unknown; extension_options?: unknown; non_critical_extension_options?: unknown };
+  const coins = (Array.isArray(d.tip?.amount) ? d.tip.amount : []) as Array<{ denom?: unknown; amount?: unknown }>;
+  const options = [d.extension_options, d.non_critical_extension_options].flatMap((o) => (o === undefined || o === null ? [] : Array.isArray(o) ? o : [o])).map((o) => looseText(o) ?? "");
+  return {
+    feePayer: looseText(fee.payer),
+    feeGranter: looseText(fee.granter),
+    tip: d.tip ? { amount: coins.filter((c) => typeof c?.denom === "string" && typeof c.amount === "string") as Array<{ denom: string; amount: string }>, tipper: looseText(d.tip.tipper) } : undefined,
+    unordered: d.unordered ? true : undefined,
+    extensionOptions: options.length ? options : undefined,
+  };
+}
+
+function contractMsgJson(msg: Uint8Array): unknown {
+  const text = contractMsgText(msg);
+  const parsed = parseContractMsg(text);
+  if (parsed === undefined) return toBase64(msg);
+  return isExactJson(text, parsed) ? parsed : text;
+}
+
 export function msgsToJson(msgs: EncodeObject[]): string {
   return JSON.stringify(
     msgs.map((m) => {
       const value = m.typeUrl === "/cosmwasm.wasm.v1.MsgExecuteContract"
-        ? { ...(m.value as MsgExecuteContract), msg: parseContractMsg((m.value as MsgExecuteContract).msg) ?? toBase64((m.value as MsgExecuteContract).msg) }
+        ? { ...(m.value as MsgExecuteContract), msg: contractMsgJson((m.value as MsgExecuteContract).msg) }
         : m.value;
       return { "@type": m.typeUrl, ...value };
     }),

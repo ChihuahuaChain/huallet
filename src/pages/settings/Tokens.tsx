@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Alert, Button, Card, CardHeader, EmptyState, Field, Input, Spinner, TokenIcon } from "@/components/ui";
 import { useT } from "@/i18n";
 import { supportsFeature } from "@/lib/chains/types";
-import { getCw20Info } from "@/lib/cosmos/rest";
+import { getCw20Info, safeCw20Symbol } from "@/lib/cosmos/rest";
 import { checkAddress } from "@/lib/address";
 import { shortAddress } from "@/lib/format";
 import { useChainsStore, useSelectedChain } from "@/state/chains";
@@ -13,7 +13,8 @@ export function TokensSettings() {
   const t = useT();
   const chain = useSelectedChain();
   const tokens = useChainsStore((s) => s.cw20Tokens[chain.chainId]) ?? [];
-  const { addCw20, removeCw20 } = useChainsStore();
+  const { addCw20, removeCw20, dismissDroppedCw20 } = useChainsStore();
+  const dropped = useChainsStore((s) => s.droppedCw20[chain.chainId]);
   const [contract, setContract] = useState("");
   const wasm = supportsFeature(chain, "cosmwasm");
   const validContract = checkAddress(contract, chain).ok;
@@ -28,6 +29,12 @@ export function TokensSettings() {
     <Card>
       <CardHeader title={t("tokens.title")} subtitle={t("tokens.subtitle", { chain: chain.chainName })} />
       <div className="space-y-4 p-5">
+        {!!dropped?.length && (
+          <Alert tone="warning">
+            {t("tokens.dropped", { contracts: dropped.join(", ") })}{" "}
+            <button type="button" className="font-medium text-rust hover:underline" onClick={() => dismissDroppedCw20(chain.chainId)}>{t("tokens.droppedDismiss")}</button>
+          </Alert>
+        )}
         {!wasm ? (
           <Alert tone="info">{t("tokens.noWasm", { chain: chain.chainName })}</Alert>
         ) : (
@@ -39,7 +46,7 @@ export function TokensSettings() {
             {info.data && (
               <div className="flex items-center justify-between rounded-xl bg-surface-2 p-3">
                 <div>
-                  <div className="font-semibold">{info.data.symbol}</div>
+                  <div className="font-semibold">{safeCw20Symbol(info.data.symbol, contract.trim())}</div>
                   <div className="text-xs text-muted">{info.data.name} · {info.data.decimals} decimals</div>
                 </div>
                 <Button

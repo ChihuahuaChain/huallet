@@ -28,6 +28,14 @@ export function claimAll(s: ChainStaking, title: string) {
   });
 }
 
+/** A chain's staking reply couldn't be read, so totals leave it out rather than count it as real zeros. */
+export function UnreadableStakingNote({ staking }: { staking: ChainStaking[] }) {
+  const t = useT();
+  const failed = staking.filter((s) => s.failed);
+  if (failed.length === 0) return null;
+  return <Alert tone="warning">{t("stake.unavailableChains", { chains: failed.map((s) => s.chain.chainName).join(", ") })}</Alert>;
+}
+
 /** Chains enabled in settings that the active Ledger account can't derive an address on. */
 export function UnsupportedChainsNote({ chains }: { chains: ChainInfo[] }) {
   const t = useT();
@@ -215,6 +223,7 @@ export function Dashboard() {
       <PromoCards />
 
       <UnsupportedChainsNote chains={unsupported} />
+      <UnreadableStakingNote staking={staking} />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <Card className="min-w-0">

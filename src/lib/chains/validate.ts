@@ -1,4 +1,4 @@
-import type { ChainInfo, Currency } from "./types";
+import type { Bech32Config, ChainInfo, Currency } from "./types";
 import { bech32ConfigFromPrefix } from "./types";
 
 export class ChainValidationError extends Error {
@@ -29,8 +29,9 @@ export function isSafeEndpoint(url: string): boolean {
   }
 }
 
-export function isSafeImageUrl(url: string | undefined): boolean {
-  if (!url) return true;
+export function isSafeImageUrl(url: unknown): boolean {
+  if (url === undefined || url === null || url === "") return true;
+  if (typeof url !== "string") return false;
   try {
     return new URL(url).protocol === "https:";
   } catch {
@@ -54,8 +55,17 @@ function cleanCurrency(c: unknown, where: string): Currency {
     coinMinimalDenom: x.coinMinimalDenom,
     coinDecimals: x.coinDecimals,
     coinGeckoId: typeof x.coinGeckoId === "string" ? x.coinGeckoId : undefined,
-    coinImageUrl: x.coinImageUrl,
+    coinImageUrl: x.coinImageUrl ?? undefined,
   };
+}
+
+function cleanBech32Config(prefix: string, given: Partial<Bech32Config> | undefined): Bech32Config {
+  const config = bech32ConfigFromPrefix(prefix);
+  for (const key of Object.keys(config) as (keyof Bech32Config)[]) {
+    const v = given?.[key];
+    if (typeof v === "string" && v) config[key] = v;
+  }
+  return config;
 }
 
 export function validateChainInfo(input: unknown): ChainInfo {
@@ -101,15 +111,30 @@ export function validateChainInfo(input: unknown): ChainInfo {
     rpcFallbacks: endpoints(x.rpcFallbacks),
     restFallbacks: endpoints(x.restFallbacks),
     bip44: { coinType: x.bip44.coinType },
-    bech32Config: { ...bech32ConfigFromPrefix(prefix), ...x.bech32Config, bech32PrefixAccAddr: prefix },
+    bech32Config: cleanBech32Config(prefix, x.bech32Config),
     currencies,
     feeCurrencies,
     stakeCurrency,
     features: Array.isArray(x.features) ? x.features.filter((f) => typeof f === "string").slice(0, 32) : [],
-    chainSymbolImageUrl: x.chainSymbolImageUrl,
+    chainSymbolImageUrl: x.chainSymbolImageUrl ?? undefined,
     registryName: typeof x.registryName === "string" && /^[a-z0-9_-]+$/.test(x.registryName) ? x.registryName : undefined,
     txExplorer: template(x.txExplorer, "${txHash}"),
     accountExplorer: template(x.accountExplorer, "${accountAddress}"),
     isTestnet: !!x.isTestnet,
+  };
+}
+
+/**
+ * For chains that come from a site or pasted JSON. Such a source can't vouch for the chain's place
+ * in the registry, which marks tokens as canonical, or for the market price of its tokens.
+ */
+export function withoutSiteClaims(chain: ChainInfo): ChainInfo {
+  const unpriced = <T extends { coinGeckoId?: string }>(c: T): T => ({ ...c, coinGeckoId: undefined });
+  return {
+    ...chain,
+    registryName: undefined,
+    currencies: chain.currencies.map(unpriced),
+    feeCurrencies: chain.feeCurrencies.map(unpriced),
+    stakeCurrency: chain.stakeCurrency && unpriced(chain.stakeCurrency),
   };
 }

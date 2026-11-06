@@ -9,22 +9,25 @@ import { setBiometric } from "@/lib/biometric";
 import { setAppStorage } from "@/lib/kv";
 import { setNative } from "@/lib/native";
 import { androidBiometric } from "./biometric";
-import { dappBrowser, setupDappBridge } from "./dappBridge";
-import { androidLedger, androidNfc, androidScreen } from "./native";
-import { mobilePlatform, prefsAppStorage } from "./platform";
+import { dappBrowser, notifyKeystoreChange, setupDappBridge } from "./dappBridge";
+import { androidClipboard, androidLedger, androidNfc, androidScreen } from "./native";
+import { clearSitesOnReset, mobilePlatform, prefsAppStorage } from "./platform";
 
 // Storage and transport must be in place before any store loads.
 setAppStorage(prefsAppStorage);
 setBiometric(androidBiometric);
-setNative({ cameraScan: true, nfc: androidNfc, screen: androidScreen, ledger: androidLedger });
+setNative({ cameraScan: true, nfc: androidNfc, screen: androidScreen, ledger: androidLedger, clipboard: androidClipboard });
 const refreshKeyring = () => import("@/extension/state/keyringStore").then((m) => m.useKeyring.getState().refresh());
 const core = createWalletCore(
-  mobilePlatform(() => {
-    void refreshKeyring();
-    void dappBrowser.keystoreChanged();
-  }),
+  mobilePlatform(
+    () => {
+      void refreshKeyring();
+      void notifyKeystoreChange(core);
+    },
+    (handle) => core.approvalClosed(handle),
+  ),
 );
-setInProcessBackground(core.handleUi);
+setInProcessBackground(clearSitesOnReset(core.handleUi, dappBrowser.clearSiteData));
 setupDappBridge(core);
 
 // Auto-lock: checked every 30 s while open, and as soon as the app comes back.

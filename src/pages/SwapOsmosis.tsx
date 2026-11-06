@@ -159,7 +159,11 @@ export function OsmosisSwapPanel({ chain }: { chain: ChainInfo }) {
             )}
             <div className="flex justify-between gap-2">
               <dt className="text-muted">{t("swap.priceImpact")}</dt>
-              <dd className={cx("tabular font-medium", impact > 0.1 ? "text-danger" : impact > 0.03 ? "text-warning" : "text-success")}>{formatPercent(impact, locale, 2)}</dd>
+              {quote.priceImpact === undefined ? (
+                <dd className="font-medium text-warning">{t("swap.impactUnknown")}</dd>
+              ) : (
+                <dd className={cx("tabular font-medium", impact > 0.1 ? "text-danger" : impact > 0.03 ? "text-warning" : "text-success")}>{formatPercent(impact, locale, 2)}</dd>
+              )}
             </div>
             <div className="flex justify-between gap-2">
               <dt className="text-muted">{t("swap.minReceived")}</dt>

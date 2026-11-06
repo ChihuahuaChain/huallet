@@ -4,6 +4,7 @@ import { Button, Modal, PasswordInput } from "@/components/ui";
 import { useT } from "@/i18n";
 import { biometric, BiometricCancelledError } from "@/lib/biometric";
 import { WrongPasswordError } from "@/lib/crypto/vault";
+import { UnlockThrottledError } from "@/lib/keyring/keyring";
 
 export function PasswordPrompt({
   open,
@@ -44,7 +45,15 @@ function PasswordPromptInner({ onClose, onConfirm, title, body, danger, confirmL
     try {
       await onConfirm(password);
     } catch (err) {
-      setError(err instanceof WrongPasswordError ? t("unlock.wrong") : err instanceof Error ? err.message : String(err));
+      setError(
+        err instanceof WrongPasswordError
+          ? t("unlock.wrong")
+          : err instanceof UnlockThrottledError
+            ? t("unlock.throttled", { s: Math.ceil(err.retryInMs / 1000) })
+            : err instanceof Error
+              ? err.message
+              : String(err),
+      );
       setBusy(false);
     }
   };

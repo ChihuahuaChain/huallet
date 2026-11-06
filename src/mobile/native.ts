@@ -1,6 +1,6 @@
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { fromHex, toHex } from "@cosmjs/encoding";
-import type { LedgerDevice, LedgerNative, Nfc, NfcStatus, Screen } from "@/lib/native";
+import type { LedgerDevice, LedgerNative, Nfc, NfcStatus, Screen, SensitiveClipboard } from "@/lib/native";
 
 interface NativeNfc {
   status(): Promise<NfcStatus>;
@@ -34,6 +34,12 @@ const nativeScreen = registerPlugin<{ setMaxBrightness(o: { on: boolean }): Prom
 
 export const androidScreen: Screen = {
   setMaxBrightness: (on) => nativeScreen.setMaxBrightness({ on }),
+};
+
+const nativeClipboard = registerPlugin<{ copySensitive(o: { text: string; clearAfterMs: number }): Promise<void> }>("HualletClipboard");
+
+export const androidClipboard: SensitiveClipboard = {
+  copy: (text, clearAfterMs) => nativeClipboard.copySensitive({ text, clearAfterMs }),
 };
 
 interface NativeLedger {

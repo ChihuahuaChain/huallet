@@ -4,6 +4,7 @@
 // or any "<scheme>:<address>?..." form, since other wallets' QR codes vary.
 
 import { fromBech32 } from "@cosmjs/encoding";
+import type { ChainInfo } from "./chains/types";
 
 export interface PaymentRequest {
   address: string;
@@ -61,4 +62,25 @@ export function parsePaymentRequest(input: string): PaymentRequest | null {
     memo: params.get("memo") ?? undefined,
     chainId: params.get("chain_id") ?? undefined,
   };
+}
+
+export type RequestChain = { kind: "current" } | { kind: "switch"; chain: ChainInfo } | { kind: "mismatch" } | { kind: "unknown" };
+
+/** Which chain a request can be filled in on. A named chain id must fit the address, whatever the current chain is. */
+export function requestChain(r: PaymentRequest, current: ChainInfo, enabled: ChainInfo[]): RequestChain {
+  const fits = (c: ChainInfo) => c.bech32Config.bech32PrefixAccAddr === r.prefix;
+  if (r.chainId) {
+    const named = r.chainId === current.chainId ? current : enabled.find((c) => c.chainId === r.chainId);
+    if (!named || !fits(named)) return { kind: "mismatch" };
+    return named === current ? { kind: "current" } : { kind: "switch", chain: named };
+  }
+  if (fits(current)) return { kind: "current" };
+  const byPrefix = enabled.find(fits);
+  return byPrefix ? { kind: "switch", chain: byPrefix } : { kind: "unknown" };
+}
+
+/** A send form after its token list or chain changed: an amount only has meaning in its token, so it never carries over. */
+export function reselectToken(options: { key: string }[], tokenKey: string, chainChanged = false): { tokenKey?: string; clearAmount: boolean } {
+  const replaced = options.length > 0 && !options.some((o) => o.key === tokenKey);
+  return { tokenKey: replaced ? options[0].key : undefined, clearAmount: chainChanged || (replaced && !!tokenKey) };
 }

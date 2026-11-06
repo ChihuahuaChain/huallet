@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+// Everything comes from the HEAD commit: untracked files and local edits can't enter the archive.
+const git = (...args) => execFileSync("git", args, { cwd: root });
+const pkg = JSON.parse(git("show", "HEAD:package.json").toString("utf8"));
 
 const include = [
   "src", "public", "scripts", "e2e/extension.e2e.mjs", "e2e/ledger.e2e.mjs", "extension-assets",
@@ -16,12 +18,11 @@ const include = [
 
 const stage = mkdtempSync(join(tmpdir(), "huallet-src-"));
 const dir = join(stage, `huallet-${pkg.version}`);
-mkdirSync(dir);
-for (const p of include) {
-  if (!existsSync(join(root, p))) throw new Error(`Missing ${p}`);
-  cpSync(join(root, p), join(dir, p), { recursive: true });
-}
-cpSync(join(root, "store", "firefox", "BUILD.md"), join(dir, "BUILD.md"));
+const tar = join(stage, "source.tar");
+git("archive", "--format=tar", `--prefix=huallet-${pkg.version}/`, `--output=${tar}`, "HEAD", "--", ...include);
+execFileSync("tar", ["-xf", tar, "-C", stage]);
+rmSync(tar);
+writeFileSync(join(dir, "BUILD.md"), git("show", "HEAD:store/firefox/BUILD.md"));
 
 mkdirSync(join(root, "release"), { recursive: true });
 const out = join(root, "release", `huallet-source-${pkg.version}.zip`);

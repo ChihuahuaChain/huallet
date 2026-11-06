@@ -65,7 +65,8 @@ export interface OsmosisQuote {
   tokenOutDenom: string;
   outAmount: bigint;
   routes: OsmosisRoute[];
-  priceImpact: number;
+  /** Undefined when the router did not report a usable figure. */
+  priceImpact?: number;
   effectiveFee: number;
 }
 
@@ -93,6 +94,12 @@ export async function fetchOsmosisQuote(tokenInDenom: string, amount: bigint, to
   return parseSqsQuote(JSON.parse(body) as SqsQuote, tokenInDenom, amount, tokenOutDenom);
 }
 
+function parseImpact(v: unknown): number | undefined {
+  if (typeof v !== "string" || !v.trim()) return undefined;
+  const n = Math.abs(Number(v));
+  return Number.isFinite(n) ? n : undefined;
+}
+
 export function parseSqsQuote(s: SqsQuote, tokenInDenom: string, amount: bigint, tokenOutDenom: string): OsmosisQuote {
   if (s.amount_in.denom !== tokenInDenom || BigInt(s.amount_in.amount) !== amount) throw new Error("Osmosis router answered for a different input");
   const routes = s.route.map((r) => ({
@@ -107,13 +114,18 @@ export function parseSqsQuote(s: SqsQuote, tokenInDenom: string, amount: bigint,
   const shortfall = amount - routes.reduce((sum, r) => sum + r.inAmount, 0n);
   if (shortfall < 0n || shortfall > BigInt(routes.length)) throw new Error("Osmosis router routes do not add up to the input");
   routes[0].inAmount += shortfall;
+  // The slippage floor derives from the total, so it must be what the routes themselves deliver.
+  const outAmount = BigInt(s.amount_out);
+  const routesOut = routes.reduce((sum, r) => sum + r.outAmount, 0n);
+  const outGap = outAmount > routesOut ? outAmount - routesOut : routesOut - outAmount;
+  if (outGap > BigInt(routes.length)) throw new Error("Osmosis router total does not match its routes");
   return {
     tokenInDenom,
     tokenInAmount: amount,
     tokenOutDenom,
-    outAmount: BigInt(s.amount_out),
+    outAmount,
     routes,
-    priceImpact: Math.abs(Number(s.price_impact ?? 0)),
+    priceImpact: parseImpact(s.price_impact),
     effectiveFee: Number(s.effective_fee ?? 0),
   };
 }

@@ -10,7 +10,11 @@ export const storage = {
     }
   },
   set(key: string, value: unknown): void {
-    localStorage.setItem(NS + key, JSON.stringify(value));
+    try {
+      localStorage.setItem(NS + key, JSON.stringify(value));
+    } catch {
+      // Storage full or unavailable: the value just isn't remembered.
+    }
   },
   remove(key: string): void {
     try {

@@ -1,4 +1,5 @@
 import type { AminoConverters } from "@cosmjs/stargate";
+import { SendAuthorization } from "cosmjs-types/cosmos/bank/v1beta1/authz";
 import { GenericAuthorization } from "cosmjs-types/cosmos/authz/v1beta1/authz";
 import type { MsgGrant, MsgRevoke } from "cosmjs-types/cosmos/authz/v1beta1/tx";
 import type { Coin } from "cosmjs-types/cosmos/base/v1beta1/coin";
@@ -13,6 +14,7 @@ import type { Timestamp } from "cosmjs-types/google/protobuf/timestamp";
 type AminoCoin = { denom: string; amount: string };
 type AminoAuthorization =
   | { type: "cosmos-sdk/GenericAuthorization"; value: { msg: string } }
+  | { type: "cosmos-sdk/SendAuthorization"; value: { spend_limit?: AminoCoin[]; allow_list?: string[] } }
   | {
       type: "cosmos-sdk/StakeAuthorization";
       value: {
@@ -71,6 +73,11 @@ function authorizationFromAmino(a: AminoAuthorization): Any {
       return {
         typeUrl: "/cosmos.authz.v1beta1.GenericAuthorization",
         value: GenericAuthorization.encode(GenericAuthorization.fromPartial({ msg: a.value.msg })).finish(),
+      };
+    case "cosmos-sdk/SendAuthorization":
+      return {
+        typeUrl: SendAuthorization.typeUrl,
+        value: SendAuthorization.encode(SendAuthorization.fromPartial({ spendLimit: a.value.spend_limit ?? [], allowList: a.value.allow_list ?? [] })).finish(),
       };
     case "cosmos-sdk/StakeAuthorization": {
       const v = a.value;

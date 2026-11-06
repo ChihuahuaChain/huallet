@@ -1,15 +1,49 @@
-import { AlertTriangle, ExternalLink, Tag } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ExternalLink, Tag, Usb } from "lucide-react";
+import { useState } from "react";
 import { PageHeader } from "@/components/layout/AppShell";
 import { NfcReceive } from "@/components/PayRequest";
 import { QrCode } from "@/components/QrCode";
 import { useDogtagAlias } from "@/components/RecipientInput";
-import { Alert, Card, CardHeader, CopyButton, Skeleton, TokenIcon } from "@/components/ui";
+import { Alert, Badge, Button, Card, CardHeader, CopyButton, Skeleton, TokenIcon } from "@/components/ui";
 import { useAccountChains, useAddress, useAddresses } from "@/hooks/queries";
 import { useT } from "@/i18n";
-import { explorerAccountUrl } from "@/lib/chains/types";
+import { explorerAccountUrl, type ChainInfo } from "@/lib/chains/types";
 import { DOGTAGS_URL, dogtagsContract } from "@/lib/dogtags";
 import { shortAddress } from "@/lib/format";
-import { useChainsStore, useEnabledChains, useSelectedChain } from "@/state/chains";
+import { isBuiltinChain, useChainsStore, useEnabledChains, useSelectedChain } from "@/state/chains";
+import { useWallet } from "@/state/wallet";
+
+/** Lets a Ledger user compare the address on screen with the one the device derives. */
+function LedgerAddressCheck({ chain, address }: { chain: ChainInfo; address: string }) {
+  const t = useT();
+  const showAddress = useWallet((s) => s.backend?.showAddress);
+  const [busy, setBusy] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [error, setError] = useState("");
+  if (!showAddress) return null;
+
+  const verify = async () => {
+    setBusy(true);
+    setError("");
+    setVerified(false);
+    try {
+      if ((await showAddress(chain)) !== address) throw new Error(t("ledger.mismatch"));
+      setVerified(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex w-full flex-col items-center gap-2">
+      <Button variant="secondary" icon={<Usb className="size-4" />} loading={busy} onClick={verify}>{t("ledger.verify")}</Button>
+      {verified && <div className="flex items-center gap-1.5 text-sm text-success"><CheckCircle2 className="size-4" /> {t("ledger.verified")}</div>}
+      {error && <Alert tone="danger">{error}</Alert>}
+    </div>
+  );
+}
 
 export function ReceivePage() {
   const t = useT();
@@ -31,7 +65,9 @@ export function ReceivePage() {
           <div className="flex items-center gap-2 font-display text-lg font-semibold">
             <TokenIcon src={chain.chainSymbolImageUrl} symbol={chain.chainName} size={28} />
             {chain.chainName}
+            {!isBuiltinChain(chain.chainId) && <Badge tone="accent">{t("chains.custom")}</Badge>}
           </div>
+          {!isBuiltinChain(chain.chainId) && <div className="-mt-2 font-mono text-xs text-muted">{chain.chainId}</div>}
           {address ? <QrCode value={address} size={220} /> : <Skeleton className="size-[220px]" />}
           <div className="w-full rounded-xl bg-surface-2 p-3">
             <div className="break-all font-mono text-sm">{address ?? "…"}</div>
@@ -45,6 +81,7 @@ export function ReceivePage() {
             </div>
           )}
           <NfcReceive chain={chain} address={address} />
+          {address && <LedgerAddressCheck key={`${chain.chainId}:${address}`} chain={chain} address={address} />}
           <div className="flex flex-wrap justify-center gap-2">
             {address && <CopyButton text={address} label={t("common.copyAddress")} className="border border-line px-3" />}
             {explorer && (

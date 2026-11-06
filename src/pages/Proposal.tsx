@@ -9,7 +9,7 @@ import type { ChainInfo } from "@/lib/chains/types";
 import type { TallyResult, VoteOption } from "@/lib/cosmos/rest";
 import { msg } from "@/lib/cosmos/tx";
 import { formatDateTime } from "@/lib/format";
-import { useAllChains } from "@/state/chains";
+import { isBuiltinChain, useAllChains } from "@/state/chains";
 import { statusTone } from "./Governance";
 
 const OPTIONS: VoteOption[] = ["VOTE_OPTION_YES", "VOTE_OPTION_NO", "VOTE_OPTION_NO_WITH_VETO", "VOTE_OPTION_ABSTAIN"];
@@ -69,6 +69,12 @@ function ProposalInner({ chain, id }: { chain: ChainInfo; id: string }) {
                 <span className="font-mono">#{p.id}</span>
                 <Badge tone={statusTone(p.status)}>{t(`gov.status.${p.status}` as MessageKey)}</Badge>
                 <span>{chain.chainName}</span>
+                {!isBuiltinChain(chain.chainId) && (
+                  <>
+                    <Badge tone="accent">{t("chains.custom")}</Badge>
+                    <span className="font-mono text-xs">{chain.chainId}</span>
+                  </>
+                )}
               </span>
             }
           />

@@ -1,11 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { BUILTIN_CHAIN_IDS } from "./chains/builtin";
 import { fetchRegistryAssets, assetToCurrency, fetchIbcChannel } from "./chains/registry";
 import type { ChainInfo, Currency } from "./chains/types";
 import { shortDenom } from "./format";
 import { getBalances, getDenomMetadata, getDenomTrace, type Coin } from "./cosmos/rest";
 
 export interface ResolvedAsset extends Currency {
-  /** True when the denom is the chain's own token or listed in the Cosmos chain registry. */
+  /** True when the denom is a built-in or registry chain's own token, or listed in the Cosmos chain registry. */
   verified: boolean;
   /**
    * True for an IBC token that is not registry-listed but whose origin denom is a known currency
@@ -61,11 +62,13 @@ export async function resolveDenom(
   denom: string,
 ): Promise<ResolvedAsset> {
   const own = chain.currencies.find((c) => c.coinMinimalDenom === denom) ?? chain.feeCurrencies.find((c) => c.coinMinimalDenom === denom);
-  if (own) return { ...own, verified: true };
+  // A chain from a site or typed by hand names its own currency, so its symbol proves nothing.
+  if (own && (BUILTIN_CHAIN_IDS.has(chain.chainId) || chain.registryName)) return { ...own, verified: true };
 
   const registry = await qc.fetchQuery(registryAssetsQuery(chain)).catch(() => [] as Currency[]);
   const reg = registry.find((c) => c.coinMinimalDenom === denom);
   if (reg) return { ...reg, verified: true };
+  if (own) return { ...own, verified: false };
 
   if (denom.startsWith("ibc/")) {
     const trace = await qc
@@ -76,8 +79,8 @@ export async function resolveDenom(
       const known = originChain?.currencies.find((cur) => cur.coinMinimalDenom === trace.baseDenom);
       if (known && originChain) {
         const bridged = await isCanonicalBridge(qc, chain, originChain, trace.path).catch(() => false);
-        // A non-canonical look-alike must not borrow the real token's logo, or it would look legit.
-        return { ...known, coinMinimalDenom: denom, coinImageUrl: bridged ? known.coinImageUrl : undefined, verified: false, bridged, ibcPath: trace.path };
+        // A non-canonical look-alike must not borrow the real token's logo or price, or it would look legit.
+        return { ...known, coinMinimalDenom: denom, coinImageUrl: bridged ? known.coinImageUrl : undefined, coinGeckoId: bridged ? known.coinGeckoId : undefined, verified: false, bridged, ibcPath: trace.path };
       }
       return {
         coinDenom: shortDenom(trace.baseDenom).toUpperCase().replace(/^U(?=[A-Z]{2,})/, ""),
@@ -92,7 +95,9 @@ export async function resolveDenom(
   const md = await qc
     .fetchQuery({ queryKey: ["denom-meta", chain.chainId, denom], queryFn: () => getDenomMetadata(chain, denom).then((m) => m ?? null), staleTime: DAY })
     .catch(() => null);
-  if (md) {
+  // Remote data that ends up in formatting and in signed amounts: unusable decimals mean no metadata.
+  const usable = md && Array.isArray(md.denom_units) && md.denom_units.every((u) => Number.isInteger(u.exponent) && u.exponent >= 0 && u.exponent <= 18);
+  if (md && usable) {
     const decimals = md.denom_units.reduce((max, u) => Math.max(max, u.exponent), 0);
     const symbol = md.symbol && !md.symbol.includes("/") ? md.symbol.toUpperCase() : shortDenom(md.display || denom).toUpperCase();
     return {
@@ -106,6 +111,11 @@ export async function resolveDenom(
   }
 
   return { coinDenom: shortDenom(denom), coinMinimalDenom: denom, coinDecimals: 0, verified: false };
+}
+
+/** A token's symbol with its unverified mark, for places that show only the symbol. */
+export function markedSymbol(asset: ResolvedAsset, unverifiedLabel: string): string {
+  return asset.verified || asset.bridged ? asset.coinDenom : `${asset.coinDenom} (${unverifiedLabel})`;
 }
 
 export async function fetchResolvedBalances(

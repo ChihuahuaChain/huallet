@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { BUNDLED_FEED, parseFeed, parsePromo } from "./promos";
+import { BUNDLED_FEED, feedForCache, parseFeed, parsePromo } from "./promos";
 
-const base = { id: "news", title: "Title", url: "https://example.org", targets: ["huallet"] };
+const base = { id: "news", title: "Title", url: "https://tags.chihuahua.wtf/news", targets: ["huallet"] };
 
 describe("promos feed", () => {
   it("parses the bundled copy", () => {
@@ -11,9 +11,33 @@ describe("promos feed", () => {
   it("keeps only Huallet entries with a safe https link", () => {
     expect(parsePromo({ ...base, targets: ["explorer"] })).toBeNull();
     expect(parsePromo({ ...base, url: "javascript:alert(1)" })).toBeNull();
-    expect(parsePromo({ ...base, url: "http://example.org" })).toBeNull();
+    expect(parsePromo({ ...base, url: "http://tags.chihuahua.wtf" })).toBeNull();
     expect(parsePromo({ ...base, id: "Bad Id" })).toBeNull();
     expect(parsePromo(base)?.cta).toBe("Learn more");
+  });
+
+  it("links only to Chihuahua hosts", () => {
+    for (const p of BUNDLED_FEED.promos) expect(parsePromo(p)?.url).toBe(p.url);
+    for (const url of [
+      "https://example.org",
+      "https://tags.chihuahua.wtf.example.org",
+      "https://tags.chihuahua.wtf@example.org",
+      "https://user:pass@tags.chihuahua.wtf",
+      "https://tags.chihuahua.wtf:8443",
+      "https://notchihuahua.wtf",
+    ]) {
+      expect(parsePromo({ ...base, url })).toBeNull();
+    }
+    for (const url of ["https://chihuahua.wtf", "https://wm.chihuahua.wtf", "https://p2p.chihuahua.wtf/x"]) {
+      expect(parsePromo({ ...base, url })?.url).toBe(url);
+    }
+  });
+
+  it("caches only the entries it can show", () => {
+    const other = { ...base, id: "other", targets: ["explorer"], body: "x".repeat(1000) };
+    const phishing = { ...base, id: "bad", url: "https://example.org" };
+    expect(feedForCache({ version: 1, extra: "y".repeat(1000), promos: [base, other, phishing, "junk"] })).toEqual({ promos: [base] });
+    expect(feedForCache({ nope: 1 })).toEqual({ promos: [] });
   });
 
   it("honours weight 0 and the date window", () => {

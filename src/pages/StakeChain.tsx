@@ -24,7 +24,7 @@ import { useLocale, useT } from "@/i18n";
 import { feeCurrencyOf, stakeCurrencyOf, type ChainInfo } from "@/lib/chains/types";
 import type { RestakeOperator, Validator } from "@/lib/cosmos/rest";
 import { stakingMsgForChain, usesEpochedStaking } from "@/lib/cosmos/msgEpoching";
-import { buildClaimRestake, feeReserve, restakeShortfall } from "@/lib/cosmos/restake";
+import { buildClaimRestake, feeReserve, restakeableRewards, restakeShortfall } from "@/lib/cosmos/restake";
 import { msg, RESTAKE_GRANT_DURATION_SECONDS } from "@/lib/cosmos/tx";
 import { formatDateTime, formatPercent, fromBaseUnits, timeUntil, toBaseUnits, toNumber } from "@/lib/format";
 import { useAllChains } from "@/state/chains";
@@ -114,6 +114,7 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
   const totalStaked = myDelegations.reduce((s, d) => s + BigInt(d.balance.amount), 0n);
   const totalRewards = BigInt((rewards.data?.total.find((c) => c.denom === cur.coinMinimalDenom)?.amount ?? "0").split(".")[0]);
   const validatorsWithRewards = (rewards.data?.rewards ?? []).filter((r) => rewardOf(r.validator_address) > 0n).map((r) => r.validator_address);
+  const restakeable = restakeableRewards(rewards.data, delegations.data ?? [], cur.coinMinimalDenom);
 
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -147,7 +148,7 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
     requestTx({ chain, title: t("stake.claimTitle", { chain: chain.chainName }), msgs: vals.map((v) => msg.withdrawRewards(address, v)) });
   const claimRestake = (vals: string[]) => {
     if (!address) return;
-    const { msgs, credit } = buildClaimRestake(chain, address, vals.map((v) => ({ validator: v, amount: rewardOf(v) })), available);
+    const { msgs, credit } = buildClaimRestake(chain, address, restakeable.filter((r) => vals.includes(r.validator)), available);
     if (msgs.length) requestTx({ chain, title: t("stake.claimRestakeTitle", { chain: chain.chainName }), msgs, credit });
   };
 
@@ -192,7 +193,7 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
             <Button size="sm" disabled={validatorsWithRewards.length === 0} onClick={() => claim(validatorsWithRewards)}>
               {t("stake.claimAll")}
             </Button>
-            <Button size="sm" variant="secondary" disabled={validatorsWithRewards.length === 0} onClick={() => claimRestake(validatorsWithRewards)}>
+            <Button size="sm" variant="secondary" disabled={restakeable.length === 0} onClick={() => claimRestake(restakeable.map((r) => r.validator))}>
               {t("stake.claimRestakeAll")}
             </Button>
           </div>

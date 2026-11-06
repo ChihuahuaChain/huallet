@@ -1,9 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
+import { getCw20Info } from "@/lib/cosmos/rest";
 import { AlertTriangle, ArrowLeftRight } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { PayRequestButtons, type ChosenAmount } from "@/components/PayRequest";
 import { toast } from "@/components/Toaster";
-import type { PaymentRequest } from "@/lib/payreq";
+import { requestChain, reselectToken, type PaymentRequest } from "@/lib/payreq";
 import { Amount, Fiat } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
 import { RecipientInput, useDogtagResolution, useRecipientError } from "@/components/RecipientInput";
@@ -13,7 +15,7 @@ import { useAddress, useBalances, useCw20Balances, usePrices } from "@/hooks/que
 import { useT } from "@/i18n";
 import { feeCurrencyOf, type ChainInfo } from "@/lib/chains/types";
 import { computeFee, msg } from "@/lib/cosmos/tx";
-import { fromBaseUnits, toBaseUnits, toNumber } from "@/lib/format";
+import { fromBaseUnits, memoLooksSecret, shortDenom, toBaseUnits, toNumber } from "@/lib/format";
 import { useAllChains, useChainsStore, useEnabledChains, useSelectedChain } from "@/state/chains";
 import { checkAddress } from "@/lib/address";
 
@@ -27,7 +29,7 @@ export interface TokenOption {
   cw20?: string;
 }
 
-export function useTokenOptions(chain: ChainInfo, address?: string): { options: TokenOption[]; loading: boolean } {
+export function useTokenOptions(chain: ChainInfo, address?: string): { options: TokenOption[]; loading: boolean; cw20Loading: boolean } {
   const balances = useBalances(chain, address);
   const cw20 = useCw20Balances(chain, address);
   const options = useMemo(() => {
@@ -51,7 +53,7 @@ export function useTokenOptions(chain: ChainInfo, address?: string): { options: 
       }));
     return [...bank, ...cws];
   }, [balances.data, cw20]);
-  return { options, loading: balances.isLoading };
+  return { options, loading: balances.isLoading, cw20Loading: cw20.some((q) => q.isLoading) };
 }
 
 export function feeReserveFor(chain: ChainInfo, denom: string): bigint {
@@ -64,7 +66,11 @@ export function SendPage() {
   const chain = useSelectedChain();
   const address = useAddress(chain);
   const [params] = useSearchParams();
-  const { options, loading } = useTokenOptions(chain, address);
+  const { options, loading, cw20Loading } = useTokenOptions(chain, address);
+  const droppedCw20 = useChainsStore((s) => s.droppedCw20[chain.chainId]);
+  const dismissDroppedCw20 = useChainsStore((s) => s.dismissDroppedCw20);
+  // The token a payment request named, until the token list shows whether it is held.
+  const requestedToken = useRef<string | null>(null);
   const [tokenKey, setTokenKey] = useState(params.get("denom") ?? "");
   const [recipient, setRecipient] = useState(params.get("to") ?? "");
   const [amount, setAmount] = useState("");
@@ -73,8 +79,15 @@ export function SendPage() {
   const enabledChains = useEnabledChains();
 
   useEffect(() => {
-    if (options.length && !options.some((o) => o.key === tokenKey)) setTokenKey(options[0].key);
-  }, [options, tokenKey]);
+    if (!options.length || (cw20Loading && tokenKey.startsWith("cw20:"))) return;
+    const next = reselectToken(options, tokenKey);
+    if (next.clearAmount) setAmount("");
+    if (next.tokenKey !== undefined) {
+      if (requestedToken.current === tokenKey) toast.error(t("payreq.tokenNotHeld", { denom: shortDenom(tokenKey) }));
+      setTokenKey(next.tokenKey);
+    }
+    requestedToken.current = null;
+  }, [options, tokenKey, cw20Loading]);
 
   const token = options.find((o) => o.key === tokenKey);
   const price = usePrices(token?.coinGeckoId ? [token.coinGeckoId] : []).data?.[token?.coinGeckoId ?? ""];
@@ -99,20 +112,35 @@ export function SendPage() {
       amountError = e instanceof Error ? e.message : String(e);
     }
   }
-  const memoSuspicious = /\b([a-z]+\s+){11,}[a-z]+\b/i.test(memo) || /^(0x)?[0-9a-f]{64}$/i.test(memo.trim());
-  const valid = !!token && !!address && recipientOk && !!sendAddress && parsed !== null && !amountError && !memoSuspicious;
+  // Saved decimals came from one endpoint when the token was added, and they scale what is signed.
+  const liveCw20 = useQuery({
+    queryKey: ["cw20-info", chain.chainId, token?.cw20],
+    queryFn: () => getCw20Info(chain, token!.cw20!),
+    enabled: !!token?.cw20,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const cw20Unconfirmed = !!token?.cw20 && liveCw20.data?.decimals !== token.decimals;
+  const memoSuspicious = memoLooksSecret(memo);
+  const valid = !!token && !!address && recipientOk && !!sendAddress && parsed !== null && !amountError && !memoSuspicious && !cw20Unconfirmed;
 
   // A request from a QR code or NFC fills the form; the user still reviews and signs.
   const applyRequest = (r: PaymentRequest, via: "qr" | "nfc", chosen?: ChosenAmount) => {
-    if (r.prefix !== chain.bech32Config.bech32PrefixAccAddr) {
-      const target = enabledChains.find((c) => (r.chainId ? c.chainId === r.chainId : c.bech32Config.bech32PrefixAccAddr === r.prefix));
-      if (!target || target.bech32Config.bech32PrefixAccAddr !== r.prefix) {
-        toast.error(t("payreq.unknownChain", { prefix: r.prefix }));
-        return;
-      }
-      selectChain(target.chainId);
-      toast.info(t("payreq.otherChain", { chain: target.chainName }));
+    const target = requestChain(r, chain, enabledChains);
+    if (target.kind === "mismatch") {
+      toast.error(t("payreq.chainMismatch", { chain: r.chainId ?? "" }));
+      return;
     }
+    if (target.kind === "unknown") {
+      toast.error(t("payreq.unknownChain", { prefix: r.prefix }));
+      return;
+    }
+    if (target.kind === "switch") {
+      selectChain(target.chain.chainId);
+      toast.info(t("payreq.otherChain", { chain: target.chain.chainName }));
+    }
+    const named = chosen?.tokenKey ?? r.denom;
+    requestedToken.current = named && (target.kind === "switch" || !options.some((o) => o.key === named)) ? named : null;
     setRecipient(r.address);
     if (chosen) {
       setTokenKey(chosen.tokenKey);
@@ -124,9 +152,12 @@ export function SendPage() {
       if (r.denom) setTokenKey(r.denom);
       if (r.amount) setAmount(r.amount);
     }
-    if (r.memo !== undefined) setMemo(r.memo);
+    // A memo belongs to one recipient, such as an exchange deposit tag.
+    setMemo(r.memo ?? "");
     toast.success(t("payreq.filled", { via: via === "qr" ? "QR" : "NFC" }), t("payreq.checkAddress", { address: r.address }));
   };
+
+  const tokenLabel = (o: TokenOption) => (o.cw20 ? `${o.symbol} (${t("assets.unverified")})` : o.symbol);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -134,7 +165,7 @@ export function SendPage() {
     const m = token.cw20 ? msg.cw20Transfer(address, token.cw20, sendAddress, parsed) : msg.send(address, sendAddress, token.denom, parsed);
     requestTx({
       chain,
-      title: t("send.confirmTitle", { symbol: token.symbol }),
+      title: t("send.confirmTitle", { symbol: tokenLabel(token) }),
       msgs: [m],
       memo,
       denomInfo: { [token.denom]: { symbol: token.symbol, decimals: token.decimals } },
@@ -155,13 +186,19 @@ export function SendPage() {
               {options.length === 0 && <option>{loading ? t("common.loading") : t("send.noTokens")}</option>}
               {options.map((o) => (
                 <option key={o.key} value={o.key}>
-                  {o.symbol} — {fromBaseUnits(o.amount, o.decimals)}
+                  {tokenLabel(o)} — {fromBaseUnits(o.amount, o.decimals)}
                 </option>
               ))}
             </Select>
           </Field>
 
-          <PayRequestButtons tokens={options} onRequest={applyRequest} />
+          {!!droppedCw20?.length && (
+            <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />}>
+              {t("tokens.dropped", { contracts: droppedCw20.join(", ") })}{" "}
+              <button type="button" className="font-medium text-rust hover:underline" onClick={() => dismissDroppedCw20(chain.chainId)}>{t("tokens.droppedDismiss")}</button>
+            </Alert>
+          )}
+          <PayRequestButtons tokens={options.map((o) => ({ ...o, symbol: tokenLabel(o) }))} onRequest={applyRequest} />
           <RecipientInput value={recipient} onChange={setRecipient} onMemo={setMemo} chain={chain} own={address} dogtag={dogtag} />
 
           <Field
@@ -198,6 +235,7 @@ export function SendPage() {
             />
           </Field>
 
+          {!!token?.cw20 && !liveCw20.isLoading && cw20Unconfirmed && <Alert tone="warning">{t("send.cw20Unconfirmed")}</Alert>}
           <Field label={t("send.memo")} hint={t("send.memoHint")} error={memoSuspicious ? t("send.memoSecret") : undefined}>
             <Input value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={256} autoComplete="off" spellCheck={false} />
           </Field>

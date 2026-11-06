@@ -5,7 +5,7 @@ import type { ChainInfo } from "@/lib/chains/types";
 import { ledgerSupportsChain, type KeyMeta } from "@/lib/keyring/keyring";
 import type { WalletBackend } from "@/state/wallet";
 import { b64decode, b64encode, type SerializedAccount, type SerializedSignDoc, type StdSignature } from "../shared/protocol";
-import { signAminoWithLedger } from "../ledger/ledger";
+import { showAddressOnLedger, signAminoWithLedger } from "../ledger/ledger";
 import { bg } from "./background";
 import { extView } from "./view";
 
@@ -73,5 +73,8 @@ export function localBackend(key: KeyMeta): WalletBackend {
     getAddress: async (chain) => (await bg<SerializedAccount>({ type: "getAccount", keyId, chain })).address,
     getSigner: async (chain) => (ledger ? new PageLedgerSigner(key, chain) : new BackgroundSigner(keyId, chain)),
     supportsChain: (chain) => !ledger || ledgerSupportsChain(chain),
+    showAddress: ledger
+      ? (chain) => showAddressOnLedger(key.hdAccount, key.hdIndex, chain.bech32Config.bech32PrefixAccAddr, { allowChooser: extView() !== "popup" })
+      : undefined,
   };
 }

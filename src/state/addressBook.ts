@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { appStateStorage } from "@/lib/kv";
+import { appStateStorage, rehydrateOnStorageChange } from "@/lib/kv";
 
 export interface AddressBookEntry {
   id: string;
@@ -27,3 +27,5 @@ export const useAddressBook = create<AddressBookState>()(
     { name: "huallet:address-book", version: 1, storage: createJSONStorage(() => appStateStorage) },
   ),
 );
+
+rehydrateOnStorageChange(useAddressBook);

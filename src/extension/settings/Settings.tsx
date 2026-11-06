@@ -20,6 +20,7 @@ import {
   Network,
   Palette,
   PanelRight,
+  ShieldAlert,
   ShieldQuestion,
   Tag,
   Trash2,
@@ -29,7 +30,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AddressAvatar } from "@/components/AddressAvatar";
 import { PageHeader } from "@/components/layout/AppShell";
-import { Card, CardHeader, Select, Switch, cx } from "@/components/ui";
+import { Alert, Card, CardHeader, Select, Switch, cx } from "@/components/ui";
 import { LANGUAGES, useT, type MessageKey } from "@/i18n";
 import { extApi } from "@/lib/kv";
 import { WrongPasswordError } from "@/lib/crypto/vault";
@@ -39,7 +40,7 @@ import { keyring } from "../popup/keyring";
 import { isMobileView } from "../popup/view";
 import { ExportToPhoneFlow } from "./ExportToPhone";
 import { PasswordPrompt } from "../PasswordPrompt";
-import { useSelectedKey } from "../state/keyringStore";
+import { useKeyring, useSelectedKey } from "../state/keyringStore";
 import { BiometricCard } from "./Security";
 
 const sidePanelSupported = typeof (extApi() as unknown as { sidePanel?: unknown })?.sidePanel !== "undefined";
@@ -104,6 +105,7 @@ export function SettingsHome() {
   const qc = useQueryClient();
   const key = useSelectedKey();
   const [resetOpen, setResetOpen] = useState(false);
+  const backupPending = useKeyring((s) => s.backupPending);
   const [exporting, setExporting] = useState(false);
 
   const icon = "size-4";
@@ -218,7 +220,12 @@ export function SettingsHome() {
         open={resetOpen}
         onClose={() => setResetOpen(false)}
         title={t("security.resetTitle")}
-        body={t("security.resetWarn")}
+        body={
+          <div className="space-y-3">
+            <p>{t("security.resetWarn")}</p>
+            {backupPending && <Alert tone="danger" icon={<ShieldAlert className="size-4 text-danger" />}>{t("security.resetNotBackedUp")}</Alert>}
+          </div>
+        }
         danger
         confirmLabel={t("unlock.resetConfirm")}
         onConfirm={async (password) => {

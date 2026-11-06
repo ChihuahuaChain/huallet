@@ -1,9 +1,9 @@
 import { KeyRound, QrCode as QrIcon, ShieldCheck, Usb } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { QrScanModal } from "@/components/QrScanner";
 import { Alert, Badge, Button, Field, Input, cx } from "@/components/ui";
 import { useT } from "@/i18n";
-import type { NewKey } from "@/lib/keyring/keyring";
+import { previewAddress, type NewKey } from "@/lib/keyring/keyring";
 import {
   formatTransferCode,
   FrameCollector,
@@ -45,8 +45,21 @@ export function ImportTransfer({ onKeys, onBack, confirmLabel }: { onKeys: (keys
   const [envelope, setEnvelope] = useState<Uint8Array | null>(null);
   const [code, setCode] = useState("");
   const [keys, setKeys] = useState<TransferKey[] | null>(null);
+  const [addresses, setAddresses] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    setAddresses([]);
+    if (!keys) return;
+    let live = true;
+    void Promise.all(keys.map((k) => previewAddress(k).catch(() => ""))).then((a) => {
+      if (live) setAddresses(a);
+    });
+    return () => {
+      live = false;
+    };
+  }, [keys]);
 
   const restart = () => {
     collector.current = new FrameCollector();
@@ -122,7 +135,10 @@ export function ImportTransfer({ onKeys, onBack, confirmLabel }: { onKeys: (keys
           {keys.map((k, i) => (
             <li key={i} className="flex items-center gap-3 px-3 py-2.5">
               {k.type === "ledger" ? <Usb className="size-4 shrink-0 text-muted" /> : <KeyRound className="size-4 shrink-0 text-muted" />}
-              <span className="min-w-0 flex-1 truncate font-semibold">{k.name}</span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{k.name}</div>
+                {addresses[i] && <div className="break-all font-mono text-[11px] text-muted">{addresses[i]}</div>}
+              </div>
               <Badge>{t(k.type === "mnemonic" ? "accounts.type.mnemonic" : k.type === "ledger" ? "accounts.type.ledger" : "accounts.type.privateKey")}</Badge>
             </li>
           ))}
@@ -153,7 +169,7 @@ export function ImportTransfer({ onKeys, onBack, confirmLabel }: { onKeys: (keys
             value={code}
             onChange={(e) => setCode(formatTransferCode(e.target.value).slice(0, 14))}
             placeholder="XXXX-XXXX-XXXX"
-            autoCapitalize="characters"
+            autoCapitalize="off"
             autoCorrect="off"
             autoComplete="off"
             spellCheck={false}

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { appStateStorage } from "@/lib/kv";
+import { appStateStorage, rehydrateOnStorageChange } from "@/lib/kv";
 
 export type Fiat = "usd" | "eur" | "chf" | "gbp" | "jpy";
 
@@ -52,6 +52,8 @@ export const useSettings = create<SettingsState>()(
     { name: "huallet:settings", version: 1, storage: createJSONStorage(() => appStateStorage) },
   ),
 );
+
+rehydrateOnStorageChange(useSettings);
 
 /** A list's remembered sort order, falling back to `fallback` when none (or an unknown one) is stored. */
 export function useSortPref<T extends string>(list: string, options: readonly T[], fallback: T): [T, (v: T) => void] {

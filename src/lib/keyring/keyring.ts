@@ -1,5 +1,5 @@
 import { rawSecp256k1PubkeyToRawAddress, Secp256k1HdWallet, Secp256k1Wallet, type OfflineAminoSigner } from "@cosmjs/amino";
-import { Bip39, EnglishMnemonic, Random, stringToPath } from "@cosmjs/crypto";
+import { Bip39, EnglishMnemonic, Random, Secp256k1, stringToPath } from "@cosmjs/crypto";
 import { fromBech32, fromHex, toBech32, toHex } from "@cosmjs/encoding";
 import {
   DirectEthSecp256k1HdWallet,
@@ -52,6 +52,12 @@ interface SessionState {
   aesKey: string;
 }
 
+interface UnlockedCache {
+  keys: StoredKey[];
+  kdf: KdfParams;
+  aesKey: CryptoKey;
+}
+
 export interface NewKey {
   name: string;
   type: KeyType;
@@ -65,11 +71,14 @@ export interface KeyringStatus {
   hasVault: boolean;
   unlocked: boolean;
   keys: KeyMeta[];
+  /** Some account has no confirmed backup. Known while locked too, as of the last unlock or change. */
+  backupPending: boolean;
 }
 
 const VAULT_KEY = "vault";
 const THROTTLE_KEY = "unlock-throttle";
 const SESSION_KEY = "session";
+const BACKUP_PENDING_KEY = "backup-pending";
 
 export class KeyringLockedError extends Error {
   constructor() {
@@ -133,11 +142,34 @@ export function normalizePrivateKey(input: string): string {
 
 export function isValidPrivateKey(input: string): boolean {
   const k = normalizePrivateKey(input);
-  return /^[0-9a-f]{64}$/.test(k) && !/^0+$/.test(k);
+  if (!/^[0-9a-f]{64}$/.test(k)) return false;
+  try {
+    Secp256k1.makeKeypair(fromHex(k));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A typed account or address index; NaN unless it is plain digits up to 2^31-1. */
+export function parseHdField(input: string): number {
+  if (!/^\d+$/.test(input)) return NaN;
+  const n = Number(input);
+  return n <= 2 ** 31 - 1 ? n : NaN;
 }
 
 export function hdPathFor(coinType: number, account: number, index: number): string {
   return `m/44'/${coinType}'/${account}'/0/${index}`;
+}
+
+/** The address of an account that is not stored yet, for review before importing it. */
+export async function previewAddress(k: Required<Pick<NewKey, "type" | "secret" | "hdAccount" | "hdIndex">>, prefix = "chihuahua"): Promise<string> {
+  if (k.type === "ledger") return toBech32(prefix, rawSecp256k1PubkeyToRawAddress(fromHex(k.secret)));
+  const wallet =
+    k.type === "privateKey"
+      ? await Secp256k1Wallet.fromKey(fromHex(k.secret), prefix)
+      : await Secp256k1HdWallet.fromMnemonic(k.secret, { prefix, hdPaths: [stringToPath(hdPathFor(118, k.hdAccount, k.hdIndex))] });
+  return (await wallet.getAccounts())[0].address;
 }
 
 function toMeta(k: StoredKey): KeyMeta {
@@ -175,10 +207,14 @@ function toStored(k: NewKey): StoredKey {
 }
 
 export class Keyring {
-  private cache: { keys: StoredKey[]; kdf: KdfParams; aesKey: CryptoKey } | null = null;
+  private cache: UnlockedCache | null = null;
   private addressCache = new Map<string, Uint8Array>();
   private directCache = new Map<string, Promise<OfflineDirectSigner>>();
   private aminoCache = new Map<string, Promise<OfflineAminoSigner>>();
+  private loading: Promise<UnlockedCache | null> | null = null;
+  private generation = 0;
+  private locking = 0;
+  private attempts: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly local: KV,
@@ -189,17 +225,42 @@ export class Keyring {
     return isEncryptedVault(await this.local.get(VAULT_KEY));
   }
 
-  private async load(): Promise<typeof this.cache> {
+  private async load(): Promise<UnlockedCache | null> {
     if (this.cache) return this.cache;
-    const s = await this.session.get<SessionState>(SESSION_KEY);
-    if (!s) return null;
-    this.cache = { keys: s.keys, kdf: s.kdf, aesKey: await importRawKey(s.aesKey) };
-    return this.cache;
+    if (this.locking) return null;
+    if (this.loading) return this.loading;
+    const generation = this.generation;
+    const loading: Promise<UnlockedCache | null> = (async () => {
+      const s = await this.session.get<SessionState>(SESSION_KEY);
+      if (!s) return null;
+      const aesKey = await importRawKey(s.aesKey);
+      if (generation !== this.generation) return null;
+      this.cache ??= { keys: s.keys, kdf: s.kdf, aesKey };
+      return this.cache;
+    })().finally(() => {
+      if (this.loading === loading) this.loading = null;
+    });
+    this.loading = loading;
+    return loading;
   }
 
   private async saveSession() {
-    const c = this.cache!;
-    await this.session.set(SESSION_KEY, { keys: c.keys, kdf: c.kdf, aesKey: await exportRawKey(c.aesKey) } satisfies SessionState);
+    const c = this.cache;
+    if (!c) return;
+    const aesKey = await exportRawKey(c.aesKey);
+    // Locked or re-keyed meanwhile: this snapshot must not put the session back.
+    if (this.cache !== c) return;
+    await this.session.set(SESSION_KEY, { keys: c.keys, kdf: c.kdf, aesKey } satisfies SessionState);
+  }
+
+  private async saveBackupState(keys: StoredKey[]) {
+    await this.local.set(BACKUP_PENDING_KEY, keys.some((k) => !k.backedUp));
+  }
+
+  private invalidate() {
+    this.generation++;
+    this.loading = null;
+    this.cache = null;
   }
 
   async isUnlocked(): Promise<boolean> {
@@ -208,7 +269,12 @@ export class Keyring {
 
   async status(): Promise<KeyringStatus> {
     const c = await this.load();
-    return { hasVault: await this.hasVault(), unlocked: !!c, keys: c ? c.keys.map(toMeta) : [] };
+    return {
+      hasVault: await this.hasVault(),
+      unlocked: !!c,
+      keys: c ? c.keys.map(toMeta) : [],
+      backupPending: c ? c.keys.some((k) => !k.backedUp) : (await this.local.get(BACKUP_PENDING_KEY)) === true,
+    };
   }
 
   async listKeys(): Promise<KeyMeta[]> {
@@ -224,11 +290,13 @@ export class Keyring {
   private async persist() {
     const c = await this.requireUnlocked();
     await this.local.set(VAULT_KEY, await encryptWithKey(c.aesKey, c.kdf, JSON.stringify({ keys: c.keys } satisfies VaultPlaintext)));
+    await this.saveBackupState(c.keys);
     await this.saveSession();
   }
 
   private async setUnlocked(keys: StoredKey[], kdf: KdfParams, aesKey: CryptoKey) {
     this.cache = { keys, kdf, aesKey };
+    await this.saveBackupState(keys);
     await this.saveSession();
   }
 
@@ -241,53 +309,74 @@ export class Keyring {
     return toMeta(stored);
   }
 
-  async unlock(password: string): Promise<void> {
-    const vault = await this.local.get<EncryptedVault>(VAULT_KEY);
-    if (!isEncryptedVault(vault)) throw new Error("No wallet found");
-
-    const throttle = (await this.local.get<{ failures: number; until: number }>(THROTTLE_KEY)) ?? { failures: 0, until: 0 };
-    const wait = throttle.until - Date.now();
-    if (wait > 0) throw new UnlockThrottledError(wait);
-
-    let plaintext: string;
-    let key: CryptoKey;
-    try {
-      ({ plaintext, key } = await decrypt(password, vault, true));
-    } catch (e) {
-      if (e instanceof WrongPasswordError) {
-        const failures = throttle.failures + 1;
-        const delay = failures < 3 ? 0 : Math.min(1000 * 2 ** (failures - 2), 5 * 60_000);
-        await this.local.set(THROTTLE_KEY, { failures, until: Date.now() + delay });
+  /**
+   * Runs one password check under the shared throttle. Checks run one at a time, so parallel
+   * guesses each count; a correct password clears the counter, so typos never add up over time.
+   */
+  private passwordAttempt<T>(attempt: () => Promise<T>): Promise<T> {
+    const run = this.attempts.then(async () => {
+      const throttle = (await this.local.get<{ failures: number; until: number }>(THROTTLE_KEY)) ?? { failures: 0, until: 0 };
+      const wait = throttle.until - Date.now();
+      if (wait > 0) throw new UnlockThrottledError(wait);
+      let result: T;
+      try {
+        result = await attempt();
+      } catch (e) {
+        if (e instanceof WrongPasswordError) {
+          const failures = throttle.failures + 1;
+          const delay = failures < 3 ? 0 : Math.min(1000 * 2 ** (failures - 2), 5 * 60_000);
+          await this.local.set(THROTTLE_KEY, { failures, until: Date.now() + delay });
+        }
+        throw e;
       }
-      throw e;
-    }
-    await this.local.remove(THROTTLE_KEY);
+      await this.local.remove(THROTTLE_KEY);
+      return result;
+    });
+    this.attempts = run.catch(() => undefined);
+    return run;
+  }
 
-    const { keys } = JSON.parse(plaintext) as VaultPlaintext;
-    if (needsRehash(vault)) {
-      const fresh = await encrypt(password, plaintext, true);
-      await this.local.set(VAULT_KEY, fresh.vault);
-      await this.setUnlocked(keys, fresh.vault.kdf, fresh.key);
-    } else {
-      await this.setUnlocked(keys, vault.kdf, key);
-    }
+  async unlock(password: string): Promise<void> {
+    await this.passwordAttempt(async () => {
+      const vault = await this.local.get<EncryptedVault>(VAULT_KEY);
+      if (!isEncryptedVault(vault)) throw new Error("No wallet found");
+      const { plaintext, key } = await decrypt(password, vault, true);
+      const { keys } = JSON.parse(plaintext) as VaultPlaintext;
+      if (needsRehash(vault)) {
+        const fresh = await encrypt(password, plaintext, true);
+        await this.local.set(VAULT_KEY, fresh.vault);
+        await this.setUnlocked(keys, fresh.vault.kdf, fresh.key);
+      } else {
+        await this.setUnlocked(keys, vault.kdf, key);
+      }
+    });
   }
 
   async lock(): Promise<void> {
-    this.cache = null;
+    this.locking++;
+    this.invalidate();
     this.addressCache.clear();
     this.directCache.clear();
     this.aminoCache.clear();
-    await this.session.remove(SESSION_KEY);
+    try {
+      await this.session.remove(SESSION_KEY);
+    } finally {
+      this.locking--;
+      this.invalidate();
+    }
   }
 
+  /** False for a wrong password or no wallet; throws UnlockThrottledError during a wait. */
   async verifyPassword(password: string): Promise<boolean> {
-    const vault = await this.local.get<EncryptedVault>(VAULT_KEY);
-    if (!isEncryptedVault(vault)) return false;
     try {
-      await decryptWithKey(await deriveKey(password, vault.kdf), vault);
-      return true;
-    } catch {
+      return await this.passwordAttempt(async () => {
+        const vault = await this.local.get<EncryptedVault>(VAULT_KEY);
+        if (!isEncryptedVault(vault)) return false;
+        await decryptWithKey(await deriveKey(password, vault.kdf), vault);
+        return true;
+      });
+    } catch (e) {
+      if (e instanceof UnlockThrottledError) throw e;
       return false;
     }
   }
@@ -297,8 +386,10 @@ export class Keyring {
   }
 
   async reset(): Promise<void> {
+    await this.attempts;
     await this.local.remove(VAULT_KEY);
     await this.local.remove(THROTTLE_KEY);
+    await this.local.remove(BACKUP_PENDING_KEY);
     await this.lock();
   }
 
@@ -328,17 +419,24 @@ export class Keyring {
     let skipped = 0;
     for (const k of keys) {
       const stored = toStored(k);
-      const dup = c.keys.some(
+      const dup = [...c.keys, ...added].some(
         (x) => x.type === stored.type && x.secret === stored.secret && x.hdAccount === stored.hdAccount && x.hdIndex === stored.hdIndex,
       );
       if (dup) {
         skipped++;
         continue;
       }
-      c.keys.push(stored);
       added.push(stored);
     }
-    if (added.length) await this.persist();
+    if (added.length) {
+      c.keys.push(...added);
+      try {
+        await this.persist();
+      } catch (e) {
+        c.keys = c.keys.filter((k) => !added.includes(k));
+        throw e;
+      }
+    }
     return { added: added.map(toMeta), skipped };
   }
 
@@ -376,8 +474,10 @@ export class Keyring {
     return k.secret;
   }
 
-  async pendingBackupSecret(id: string): Promise<string> {
-    const k = (await this.requireUnlocked()).keys.find((x) => x.id === id);
+  async pendingBackupSecret(id: string, password: string): Promise<string> {
+    const c = await this.requireUnlocked();
+    await this.requirePassword(password);
+    const k = c.keys.find((x) => x.id === id);
     if (!k || k.backedUp || k.type !== "mnemonic") throw new Error("Not available");
     return k.secret;
   }

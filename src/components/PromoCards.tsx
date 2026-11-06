@@ -13,7 +13,7 @@ import { isMobileView } from "@/extension/popup/view";
 const ROTATE_MS = 9000;
 
 /**
- * MetaMask-style stack of promo "news" cards on the dashboard (tab, popup and side panel;
+ * Stack of promo "news" cards on the dashboard (tab, popup and side panel;
  * not the Android app). The cards come from the shared Chihuahua news feed (see
  * data/promos.ts); each carries a small scene that plays when it comes up (and on hover)
  * and its project's accent colour. One card shows at a time and the stack rotates every

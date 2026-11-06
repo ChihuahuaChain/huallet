@@ -61,11 +61,13 @@ export function shortDenom(denom: string): string {
 }
 
 export function formatDateTime(iso: string | number | Date, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
 export function timeUntil(iso: string, locale?: string): string {
   const ms = new Date(iso).getTime() - Date.now();
+  if (Number.isNaN(ms)) return "—";
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const abs = Math.abs(ms);
   if (abs >= 86_400_000) return rtf.format(Math.round(ms / 86_400_000), "day");
@@ -76,4 +78,9 @@ export function timeUntil(iso: string, locale?: string): string {
 export function fiatValue(amount: bigint | string, decimals: number, price: number | undefined): number | undefined {
   if (price === undefined) return undefined;
   return toNumber(amount, decimals) * price;
+}
+
+/** A memo is public on chain, so one that reads like a recovery phrase or private key is refused. */
+export function memoLooksSecret(memo: string): boolean {
+  return /\b([a-z]+\s+){11,}[a-z]+\b/i.test(memo) || /^(0x)?[0-9a-f]{64}$/i.test(memo.trim());
 }

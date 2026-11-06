@@ -65,7 +65,7 @@ try {
     const t = await browser.waitForTarget((t) => t.url().includes("view=approval"), { timeout: 15000 });
     const p = await t.page();
     await p.setViewport({ width: 400, height: 660 });
-    await p.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => /Approve|Sign/.test(b.innerText)), { timeout: 15000, polling: 300 });
+    await p.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => /Approve|Sign/.test(b.innerText) && !b.disabled), { timeout: 15000, polling: 300 });
     await sleep(400);
     await p.screenshot({ path: join(OUT, `ledger-approval-${label}.png`) });
     return p;

@@ -81,6 +81,39 @@ export async function clearAllStorage(): Promise<void> {
   await extApi()?.storage.local.clear();
 }
 
+const lastWritten = new Map<string, string>();
+
+/**
+ * Another wallet page or the background wrote this store: load its data, so that this page's next
+ * write, which saves its whole state, can't restore what it replaced. Extension only.
+ */
+export function rehydrateOnStorageChange(store: { persist: { getOptions(): { name?: string }; rehydrate(): unknown } }) {
+  const name = store.persist.getOptions().name;
+  let loading = false;
+  let again = false;
+  const load = async () => {
+    loading = true;
+    do {
+      again = false;
+      await Promise.resolve(store.persist.rehydrate()).catch(() => {});
+    } while (again);
+    loading = false;
+  };
+  extApi()?.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !name || !changes[name]) return;
+    // Only the echo of this page's own write is skipped: the same value can legitimately come back later.
+    const echo = changes[name].newValue === lastWritten.get(name);
+    lastWritten.delete(name);
+    if (echo) return;
+    // A change arriving during a load may not be in what that load read.
+    if (loading) {
+      again = true;
+      return;
+    }
+    void load();
+  });
+}
+
 export const appStateStorage = {
   getItem: async (name: string): Promise<string | null> => {
     if (appStorageOverride) return appStorageOverride.getItem(name);
@@ -93,6 +126,7 @@ export const appStateStorage = {
     if (appStorageOverride) return appStorageOverride.setItem(name, value);
     const api = extApi();
     if (!api) return localStorage.setItem(name, value);
+    lastWritten.set(name, value);
     await (api.storage.local as unknown as StorageArea).set({ [name]: value });
   },
   removeItem: async (name: string): Promise<void> => {

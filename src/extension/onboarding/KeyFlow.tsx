@@ -29,7 +29,20 @@ export function KeyFlow({
   const [pending, setPending] = useState<Omit<NewKey, "name"> | null>(null);
   const [mnemonic, setMnemonic] = useState("");
   const [transferred, setTransferred] = useState<NewKey[] | null>(null);
+  const [finishOrigin, setFinishOrigin] = useState<"verify" | "import" | "ledger">("import");
   const canTransfer = !!onCompleteMany && canScanQr();
+
+  const backToChoose = () => {
+    setMnemonic("");
+    setPending(null);
+    setTransferred(null);
+    setStep("choose");
+  };
+  const toFinish = (origin: typeof finishOrigin, key: Omit<NewKey, "name">) => {
+    setFinishOrigin(origin);
+    setPending(key);
+    setStep("finish");
+  };
 
   if (step === "choose") {
     return (
@@ -90,7 +103,7 @@ export function KeyFlow({
     <Card className="p-5 sm:p-7">
       {step === "show" && (
         <ShowMnemonic
-          onBack={() => setStep("choose")}
+          onBack={backToChoose}
           onNext={(m) => {
             setMnemonic(m);
             setStep("verify");
@@ -100,38 +113,29 @@ export function KeyFlow({
       {step === "verify" && (
         <VerifyMnemonic
           mnemonic={mnemonic}
-          onBack={() => setStep("show")}
-          onVerified={() => {
-            setPending({ type: "mnemonic", secret: mnemonic, backedUp: true });
-            setStep("finish");
+          onBack={() => {
+            setMnemonic("");
+            setStep("show");
           }}
-          onSkip={() => {
-            setPending({ type: "mnemonic", secret: mnemonic, backedUp: false });
-            setStep("finish");
-          }}
+          onVerified={() => toFinish("verify", { type: "mnemonic", secret: mnemonic, backedUp: true })}
+          onSkip={() => toFinish("verify", { type: "mnemonic", secret: mnemonic, backedUp: false })}
         />
       )}
       {step === "import" && (
         <ImportSecret
-          onBack={() => setStep("choose")}
-          onNext={(k) => {
-            setPending(k);
-            setStep("finish");
-          }}
+          onBack={backToChoose}
+          onNext={(k) => toFinish("import", k)}
         />
       )}
       {step === "ledger" && (
         <LedgerConnect
-          onBack={() => setStep("choose")}
-          onNext={(k) => {
-            setPending(k);
-            setStep("finish");
-          }}
+          onBack={backToChoose}
+          onNext={(k) => toFinish("ledger", k)}
         />
       )}
       {step === "transfer" && onCompleteMany && (
         <ImportTransfer
-          onBack={() => setStep("choose")}
+          onBack={backToChoose}
           confirmLabel={withPassword ? () => t("common.continue") : undefined}
           onKeys={async (keys) => {
             if (withPassword) {
@@ -158,7 +162,7 @@ export function KeyFlow({
           withPassword={withPassword}
           defaultName={defaultName}
           submitLabel={withPassword ? t("onboarding.password.submit") : t("accounts.add")}
-          onBack={() => setStep(pending.type === "ledger" ? "ledger" : pending.type === "mnemonic" && mnemonic ? "verify" : "import")}
+          onBack={() => setStep(finishOrigin)}
           onSubmit={(name, password) => onComplete({ ...pending, name }, password)}
         />
       )}

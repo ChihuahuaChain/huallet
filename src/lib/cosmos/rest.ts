@@ -15,7 +15,7 @@ const preferred = new Map<string, string>();
 export function restEndpoints(chain: ChainInfo): string[] {
   const all = [chain.rest, ...(chain.restFallbacks ?? [])];
   const p = preferred.get(chain.chainId);
-  return p ? [p, ...all.filter((u) => u !== p)] : all;
+  return p && all.includes(p) ? [p, ...all.filter((u) => u !== p)] : all;
 }
 
 async function fetchJson<T>(url: string, timeoutMs: number, body?: unknown): Promise<T> {
@@ -131,7 +131,8 @@ export async function getNodeChainId(chain: ChainInfo): Promise<string> {
     chain,
     "/cosmos/base/tendermint/v1beta1/node_info",
   );
-  return r.default_node_info?.network ?? r.node_info?.network ?? "";
+  const network = r.default_node_info?.network ?? r.node_info?.network;
+  return typeof network === "string" ? network : "";
 }
 
 export async function probeRest(url: string): Promise<string> {
@@ -409,15 +410,17 @@ interface V1Beta1Proposal {
   final_tally_result?: { yes: string; no: string; abstain: string; no_with_veto: string };
 }
 
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+
 function fromV1(p: V1Proposal): Proposal {
   const legacy = p.messages?.find((m) => m.content)?.content;
-  let title = p.title || legacy?.title || "";
-  let summary = p.summary || legacy?.description || "";
+  let title = text(p.title) || text(legacy?.title);
+  let summary = text(p.summary) || text(legacy?.description);
   if (!title && p.metadata) {
     try {
       const md = JSON.parse(p.metadata);
-      title = md.title ?? "";
-      summary = summary || md.summary || md.description || "";
+      title = text(md.title);
+      summary = summary || text(md.summary) || text(md.description);
     } catch {
     }
   }
@@ -430,7 +433,7 @@ function fromV1(p: V1Proposal): Proposal {
     votingStart: p.voting_start_time,
     votingEnd: p.voting_end_time,
     submitTime: p.submit_time,
-    messageTypes: p.messages?.map((m) => m.content?.["@type"] ?? m["@type"]) ?? [],
+    messageTypes: p.messages?.map((m) => m.content?.["@type"] ?? m["@type"]).filter((m) => typeof m === "string") ?? [],
     tally: t ? { yes: t.yes_count, no: t.no_count, abstain: t.abstain_count, noWithVeto: t.no_with_veto_count } : undefined,
     expedited: p.expedited,
   };
@@ -440,8 +443,8 @@ function fromV1Beta1(p: V1Beta1Proposal): Proposal {
   const t = p.final_tally_result;
   return {
     id: p.proposal_id,
-    title: p.content?.title || `Proposal #${p.proposal_id}`,
-    summary: p.content?.description ?? "",
+    title: text(p.content?.title) || `Proposal #${p.proposal_id}`,
+    summary: text(p.content?.description),
     status: p.status,
     votingStart: p.voting_start_time,
     votingEnd: p.voting_end_time,
@@ -550,8 +553,24 @@ export interface Cw20Info {
   total_supply: string;
 }
 
+const isTokenText = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max && !/\p{C}/u.test(v);
+
+/** Contract-supplied token fields, which end up in amounts the user signs and in every token list. */
+export function isCw20Metadata(t: { symbol?: unknown; name?: unknown; decimals?: unknown } | null | undefined): boolean {
+  return !!t && isTokenText(t.symbol, 32) && isTokenText(t.name, 64) && Number.isInteger(t.decimals) && (t.decimals as number) >= 0 && (t.decimals as number) <= 18;
+}
+
+/** Symbols that can't pass for part of an amount, such as "000 HUAHUA" after a 1. */
+const SAFE_CW20_SYMBOL = /^[A-Za-z][A-Za-z0-9._-]{0,31}$/;
+
+export function safeCw20Symbol(symbol: string, contract: string): string {
+  return SAFE_CW20_SYMBOL.test(symbol) ? symbol : `CW20-${contract.slice(-6).toUpperCase()}`;
+}
+
 export async function getCw20Info(chain: ChainInfo, contract: string): Promise<Cw20Info> {
-  return wasmSmartQuery<Cw20Info>(chain, contract, { token_info: {} });
+  const info = await wasmSmartQuery<Cw20Info>(chain, contract, { token_info: {} });
+  if (!isCw20Metadata(info)) throw new Error("Malformed CW20 token_info");
+  return info;
 }
 
 export async function getCw20Balance(chain: ChainInfo, contract: string, address: string): Promise<string> {

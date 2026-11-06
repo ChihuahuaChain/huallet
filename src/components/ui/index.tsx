@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { Check, Copy, Eye, EyeOff, Loader2, X } from "lucide-react";
 import { useT } from "@/i18n";
 import { localIconUrl } from "@/lib/chains/icons";
+import { sensitiveClipboardApi } from "@/lib/native";
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
@@ -136,6 +137,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HT
         autoComplete={props.autoComplete ?? "current-password"}
         spellCheck={false}
         autoCapitalize="off"
+        autoCorrect="off"
         {...props}
         right={
           <button
@@ -334,15 +336,38 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
   );
 }
 
+const SENSITIVE_CLEAR_MS = 60_000;
+let lastCopy = 0;
+
+/**
+ * Reading is often refused, and writing too while this page lacks focus: then try again on its return.
+ * A refused read can't tell what the clipboard holds, so only this page's own later copies are recognised.
+ */
+async function clearCopied(text: string, copy: number) {
+  if (copy !== lastCopy) return;
+  // A read can also never finish, for example while permission is being asked.
+  const refused = new Promise<string>((resolve) => setTimeout(() => resolve(text), 2_000));
+  const current = await Promise.race([navigator.clipboard.readText().catch(() => text), refused]);
+  if (current !== text || copy !== lastCopy) return;
+  await navigator.clipboard.writeText("").catch(() => {
+    window.addEventListener("focus", () => void clearCopied(text, copy), { once: true });
+  });
+}
+
 export async function copyText(text: string, sensitive = false) {
+  const copy = ++lastCopy;
+  const native = sensitive ? sensitiveClipboardApi() : null;
+  if (native) {
+    try {
+      await native.copy(text, SENSITIVE_CLEAR_MS);
+      return;
+    } catch {
+      // Fall through to the page's own clipboard.
+    }
+  }
   await navigator.clipboard.writeText(text);
   if (sensitive) {
-    setTimeout(async () => {
-      try {
-        if ((await navigator.clipboard.readText()) === text) await navigator.clipboard.writeText("");
-      } catch {
-      }
-    }, 60_000);
+    setTimeout(() => void clearCopied(text, copy), SENSITIVE_CLEAR_MS);
   }
 }
 

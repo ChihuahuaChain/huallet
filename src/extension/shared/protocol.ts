@@ -1,10 +1,13 @@
 import type { StdSignDoc } from "@cosmjs/amino";
 import type { ChainInfo } from "@/lib/chains/types";
+import type { SignExtras } from "@/lib/cosmos/tx";
 import type { KeyMeta, KeyringStatus, NewKey } from "@/lib/keyring/keyring";
 
 export const PAGE_SOURCE = "huallet-inpage";
 export const CONTENT_SOURCE = "huallet-content";
 export const PROVIDER_PORT = "huallet-provider";
+/** From a content script: may this page hear about keystore changes? Answered from the sender's origin. */
+export const KEYSTORE_EVENT_CHECK = "huallet-keystore-event-check";
 
 export interface SerializedSignDoc {
   bodyBytes: string;
@@ -47,7 +50,7 @@ export type UiRequest =
   | { type: "revealSecret"; id: string; password: string }
   | { type: "exportKeys"; password: string }
   | { type: "importKeys"; keys: NewKey[] }
-  | { type: "pendingBackupSecret"; id: string }
+  | { type: "pendingBackupSecret"; id: string; password: string }
   | { type: "changePassword"; oldPassword: string; newPassword: string }
   | { type: "verifyPassword"; password: string }
   | { type: "reset"; password: string }
@@ -88,6 +91,7 @@ export type Approval =
       json: string;
       memo: string;
       fee?: { amount: Array<{ denom: string; amount: string }>; gas: string };
+      extras?: SignExtras;
       data?: string;
       ledger?: { hdAccount: number; hdIndex: number; prefix: string };
       signDoc?: StdSignDoc;

@@ -2,8 +2,10 @@ import { registerPlugin } from "@capacitor/core";
 import type { WalletCore } from "@/extension/background/core";
 
 interface ProviderRequestEvent {
-  /** The browsed page's origin, stamped natively (never trusted from the page). */
+  /** The sending document's origin, as the WebView reports it (never trusted from the page). */
   origin: string;
+  /** Names the document to answer: replies go back only to the one that asked. */
+  replyTo: string;
   /** JSON of { id, method, params } exactly as the injected provider sent it. */
   message: string;
 }
@@ -11,22 +13,27 @@ interface ProviderRequestEvent {
 interface DappPlugin {
   open(o: { url: string }): Promise<void>;
   close(): Promise<void>;
-  respond(o: { message: string }): Promise<void>;
+  respond(o: { replyTo: string; message: string }): Promise<void>;
   setOverlayVisible(o: { visible: boolean }): Promise<void>;
-  keystoreChanged(): Promise<void>;
+  keystoreChanged(o: { origin: string }): Promise<void>;
+  clearSiteData(): Promise<void>;
   addListener(event: "providerRequest", cb: (e: ProviderRequestEvent) => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 const plugin = registerPlugin<DappPlugin>("HualletDapp");
 
-// A JSON string is a valid JS expression except for these two line terminators,
-// which are legal in JSON but break a JS source literal. The native side
-// injects the envelope with evaluateJavascript, so escape them.
-function jsonForEval(value: unknown): string {
-  return JSON.stringify(value).split("\u2028").join("\\u2028").split("\u2029").join("\\u2029");
-}
-
 let wired = false;
+let lastOrigin = "";
+
+/** The same rule the extension applies to a provider port's sender. */
+function isProviderOrigin(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    return u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1"].includes(u.hostname));
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Wire the in-app dApp browser (Android) to the wallet core: every provider
@@ -39,16 +46,21 @@ export function setupDappBridge(core: WalletCore): void {
   wired = true;
 
   void plugin.addListener("providerRequest", async (e) => {
+    if (!isProviderOrigin(e.origin)) {
+      await plugin.respond({ replyTo: e.replyTo, message: JSON.stringify({ id: safeId(e.message), ok: false, error: "This page can't use the wallet" }) }).catch(() => {});
+      return;
+    }
+    lastOrigin = e.origin;
     let reply: string;
     try {
       const req = JSON.parse(e.message) as { id: string; method: string; params?: unknown[] };
       const result = await core.handleProvider(e.origin, req.method, req.params ?? []);
-      reply = jsonForEval({ id: req.id, ok: true, result: result ?? null });
+      reply = JSON.stringify({ id: req.id, ok: true, result: result ?? null });
     } catch (err) {
       const id = safeId(e.message);
-      reply = jsonForEval({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      reply = JSON.stringify({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
     }
-    await plugin.respond({ message: reply }).catch(() => {});
+    await plugin.respond({ replyTo: e.replyTo, message: reply }).catch(() => {});
   });
 
   // Keep the overlay out of the way while an approval screen shows in the main
@@ -75,5 +87,12 @@ function safeId(message: string): string {
 export const dappBrowser = {
   open: (url: string) => plugin.open({ url }).catch(() => {}),
   close: () => plugin.close().catch(() => {}),
-  keystoreChanged: () => plugin.keystoreChanged().catch(() => {}),
+  clearSiteData: () => plugin.clearSiteData().catch(() => {}),
 };
+
+/** Keystore events tell a page when the wallet locks or changes account: connected sites only. */
+export async function notifyKeystoreChange(core: WalletCore): Promise<void> {
+  if (lastOrigin && (await core.mayReceiveKeystoreEvents(lastOrigin))) {
+    await plugin.keystoreChanged({ origin: lastOrigin }).catch(() => {});
+  }
+}

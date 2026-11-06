@@ -112,6 +112,7 @@ describe("Osmosis router quotes", () => {
     const split = {
       ...sqs,
       amount_in: { denom: "uosmo", amount: "1949773161" },
+      amount_out: "41489447",
       route: [
         { pools: [{ id: 1135, token_out_denom: ATOM }], in_amount: "1754795844", out_amount: "37341638" },
         { pools: [{ id: 1, token_out_denom: ATOM }], in_amount: "194977316", out_amount: "4147809" },
@@ -125,5 +126,18 @@ describe("Osmosis router quotes", () => {
     expect(() => parseSqsQuote(sqs, "uosmo", 2_000_000n, ATOM)).toThrow(/different input/);
     expect(() => parseSqsQuote(sqs, "uosmo", 1_000_000n, "uion")).toThrow(/different token/);
     expect(() => parseSqsQuote({ ...sqs, route: [{ ...sqs.route[0], in_amount: "900000" }] }, "uosmo", 1_000_000n, ATOM)).toThrow(/add up/);
+  });
+
+  it("rejects a total that its routes do not deliver, in either direction", () => {
+    expect(() => parseSqsQuote({ ...sqs, amount_out: "21292" }, "uosmo", 1_000_000n, ATOM)).toThrow(/does not match/);
+    expect(() => parseSqsQuote({ ...sqs, amount_out: "1" }, "uosmo", 1_000_000n, ATOM)).toThrow(/does not match/);
+    expect(parseSqsQuote({ ...sqs, amount_out: "21291" }, "uosmo", 1_000_000n, ATOM).outAmount).toBe(21291n);
+  });
+
+  it("reports a missing or non-numeric price impact as unknown, not zero", () => {
+    expect(parseSqsQuote({ ...sqs, price_impact: undefined }, "uosmo", 1_000_000n, ATOM).priceImpact).toBeUndefined();
+    expect(parseSqsQuote({ ...sqs, price_impact: "n/a" }, "uosmo", 1_000_000n, ATOM).priceImpact).toBeUndefined();
+    expect(parseSqsQuote({ ...sqs, price_impact: "" }, "uosmo", 1_000_000n, ATOM).priceImpact).toBeUndefined();
+    expect(parseSqsQuote({ ...sqs, price_impact: "0" }, "uosmo", 1_000_000n, ATOM).priceImpact).toBe(0);
   });
 });

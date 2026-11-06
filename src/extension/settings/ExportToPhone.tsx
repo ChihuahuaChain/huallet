@@ -1,4 +1,4 @@
-import { MonitorSmartphone, ShieldAlert } from "lucide-react";
+import { Eye, EyeOff, MonitorSmartphone, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { AnimatedQr } from "@/components/QrCode";
 import { Alert, Button, Card, CardHeader, Modal } from "@/components/ui";
@@ -30,8 +30,10 @@ export function ExportToPhone() {
 export function ExportToPhoneFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useT();
   const [transfer, setTransfer] = useState<{ code: string; frames: string[]; count: number } | null>(null);
+  const [codeShown, setCodeShown] = useState(false);
   const done = () => {
     setTransfer(null);
+    setCodeShown(false);
     onClose();
   };
 
@@ -64,10 +66,20 @@ export function ExportToPhoneFlow({ open, onClose }: { open: boolean; onClose: (
             <p className="text-center text-xs text-muted">
               {t("transfer.export.count", { n: transfer.count, frames: transfer.frames.length })}
             </p>
-            <div className="rounded-xl bg-surface-2 p-3 text-center">
-              <div className="text-xs font-medium uppercase tracking-wide text-muted">{t("transfer.export.code")}</div>
-              <div className="mt-1 select-all font-mono text-2xl font-bold tracking-widest">{transfer.code}</div>
-            </div>
+            {codeShown && (
+              <div className="rounded-xl bg-surface-2 p-3 text-center">
+                <div className="text-xs font-medium uppercase tracking-wide text-muted">{t("transfer.export.code")}</div>
+                <div className="mt-1 select-all font-mono text-2xl font-bold tracking-widest">{transfer.code}</div>
+              </div>
+            )}
+            <Button
+              block
+              variant="secondary"
+              icon={codeShown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              onClick={() => setCodeShown((s) => !s)}
+            >
+              {codeShown ? t("common.hide") : t("transfer.export.revealCode")}
+            </Button>
             <Alert tone="danger" icon={<ShieldAlert className="size-4 text-danger" />}>{t("transfer.export.warn")}</Alert>
           </div>
         </Modal>

@@ -196,6 +196,10 @@ public class BiometricPlugin extends Plugin {
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
             .setInvalidatedByBiometricEnrollment(true);
+        // Fixed when a key is generated, so a key made by an earlier version keeps working as it was.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            spec.setUnlockedDeviceRequired(true);
+        }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             spec.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG);
         }

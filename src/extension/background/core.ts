@@ -4,8 +4,9 @@ import type { EncodeObject } from "@cosmjs/proto-signing";
 import { AuthInfo, SignDoc, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { BUILTIN_CHAINS, BUILTIN_CHAIN_IDS } from "@/lib/chains/builtin";
 import type { ChainInfo } from "@/lib/chains/types";
-import { validateChainInfo } from "@/lib/chains/validate";
-import { aminoTypes, msgsToJson, registry, summarize } from "@/lib/cosmos/tx";
+import { validateChainInfo, withoutSiteClaims } from "@/lib/chains/validate";
+import { isFaithfulSignDoc } from "@/lib/cosmos/canonical";
+import { aminoSignExtras, directSignExtras, msgsToJson, registry, summarize, summarizeAmino } from "@/lib/cosmos/tx";
 import { verifyAminoSignature } from "@/lib/crypto/aminoVerify";
 import { WrongPasswordError } from "@/lib/crypto/vault";
 import { Keyring, KeyringLockedError, UnlockThrottledError, type KeyMeta } from "@/lib/keyring/keyring";
@@ -38,6 +39,23 @@ export interface Platform {
   closeApproval(handle: unknown): void;
   /** Tells connected dApps and the wallet UI that the keystore changed. */
   broadcastKeystoreChange(): void | Promise<void>;
+  /** Set where approvals share one screen, so a new request can't replace the one under review. */
+  singleApprovalScreen?: boolean;
+}
+
+/** Requests an origin may have waiting at once, and the pause after one is turned down. */
+const MAX_PENDING_PER_ORIGIN = 8;
+const MAX_PENDING_TOTAL = 12;
+const REJECTION_COOLDOWN_MS = 2_000;
+/** Screens sites with no grant may open between them: the pause above is per origin, and subdomains are free. */
+const MAX_NEW_SITE_OPENINGS = 10;
+const NEW_SITE_OPENINGS_PERIOD_MS = 60_000;
+/** How long an origin connected before a wallet reset still hears about that reset. */
+const RESET_NOTICE_MS = 5_000;
+
+/** Whoever is waiting for an answer; once gone, an approval nobody else waits for is cancelled. */
+export interface Requester {
+  gone?: boolean;
 }
 
 export class UserRejectedError extends Error {
@@ -78,7 +96,7 @@ export function createWalletCore(platform: Platform) {
 
   async function chainById(chainId: string): Promise<ChainInfo> {
     const c = (await allChains()).find((x) => x.chainId === chainId);
-    if (!c) throw new Error(`There is no chain info for ${chainId}`);
+    if (!c) throw new Error("Unknown chain id");
     return c;
   }
 
@@ -102,8 +120,25 @@ export function createWalletCore(platform: Platform) {
     return (await local.get<Permissions>("permissions")) ?? {};
   }
 
-  async function setPermissions(p: Permissions) {
-    await local.set("permissions", p);
+  // Each change reads and writes the whole map, so changes run one at a time: otherwise a write
+  // that started earlier would land later and bring back a grant the user has just revoked.
+  let permissionsQueue: Promise<unknown> = Promise.resolve();
+
+  function changePermissions(change: (p: Permissions) => boolean | void): Promise<void> {
+    const run = permissionsQueue.then(async () => {
+      const perms = await getPermissions();
+      if (change(perms) !== false) await local.set("permissions", perms);
+    });
+    permissionsQueue = run.catch(() => {});
+    return run;
+  }
+
+  let resetNotice: { origins: Set<string>; until: number } | undefined;
+
+  /** Keystore events tell a page when the wallet locks or changes account: connected sites only. */
+  async function mayReceiveKeystoreEvents(origin: string): Promise<boolean> {
+    if (resetNotice && Date.now() < resetNotice.until && resetNotice.origins.has(origin)) return true;
+    return !!(await getPermissions())[origin]?.length;
   }
 
   async function selectedKey(): Promise<KeyMeta> {
@@ -126,6 +161,7 @@ export function createWalletCore(platform: Platform) {
     const last = (await session.get<number>("last-activity")) ?? 0;
     if (Date.now() - last >= (await autoLockMinutes()) * 60_000) {
       await keyring.lock();
+      cancelPending(() => true);
       await broadcastKeystoreChange();
     }
   }
@@ -135,68 +171,194 @@ export function createWalletCore(platform: Platform) {
     resolve: (result: unknown) => void;
     reject: (e: Error) => void;
     handle?: unknown;
+    requesters: Set<Requester>;
   }
 
   const pending = new Map<string, Pending>();
+  /** Identical connect and unlock requests in flight, which share one window and one outcome. */
+  const shared = new Map<string, { id: string; done: Promise<unknown> }>();
+  const lastRejection = new Map<string, number>();
+  const coolingDown = new Map<string, number>();
+  let newSiteOpenings: number[] = [];
+  let screenFree: Promise<unknown> = Promise.resolve();
 
-  async function requestApproval(input: ApprovalInput): Promise<unknown> {
-    const id = crypto.randomUUID();
-    const approval = { ...input, id } as Approval;
-    const done = new Promise<unknown>((resolve, reject) => pending.set(id, { approval, resolve, reject }));
+  async function showApproval(id: string) {
     try {
       const handle = await platform.openApproval(id);
       const p = pending.get(id);
       if (p) p.handle = handle;
+      // Ended while the screen was still opening, so nothing else will close it.
+      else if (handle !== undefined) platform.closeApproval(handle);
     } catch (e) {
+      const p = pending.get(id);
       pending.delete(id);
-      throw e;
+      p?.reject(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  /** A retry right after a rejection waits for the pause to end. Callers that look a chain up must wait before the lookup, or the timing would reveal which chains this wallet has. */
+  async function waitOutCooldown(origin: string) {
+    const left = (lastRejection.get(origin) ?? 0) + REJECTION_COOLDOWN_MS - Date.now();
+    if (left <= 0) return;
+    const waiting = coolingDown.get(origin) ?? 0;
+    if (waiting >= MAX_PENDING_PER_ORIGIN || [...coolingDown.values()].reduce((a, b) => a + b, 0) >= MAX_PENDING_TOTAL) {
+      throw new Error("Too many pending requests");
+    }
+    coolingDown.set(origin, waiting + 1);
+    await new Promise((resolve) => setTimeout(resolve, left));
+    const remaining = coolingDown.get(origin)! - 1;
+    if (remaining) coolingDown.set(origin, remaining);
+    else coolingDown.delete(origin);
+  }
+
+  function assertMayPrompt(origin: string) {
+    if (Date.now() - (lastRejection.get(origin) ?? 0) < REJECTION_COOLDOWN_MS) throw new UserRejectedError();
+    if ([...pending.values()].filter((p) => p.approval.origin === origin).length >= MAX_PENDING_PER_ORIGIN) {
+      throw new Error("Too many pending requests");
+    }
+  }
+
+  /** Sites nobody connected can't crowd out the requests of those the user did. */
+  function assertRoomForNewSite() {
+    if (pending.size >= MAX_PENDING_TOTAL) throw new Error("Too many pending requests");
+    const since = Date.now() - NEW_SITE_OPENINGS_PERIOD_MS;
+    newSiteOpenings = newSiteOpenings.filter((t) => t > since);
+    if (newSiteOpenings.length >= MAX_NEW_SITE_OPENINGS) throw new Error("Too many requests, try again shortly");
+  }
+
+  async function requestApproval(input: ApprovalInput, requester?: Requester): Promise<unknown> {
+    const key =
+      input.type === "unlock" ? `unlock|${input.origin}` : input.type === "connect" ? `connect|${input.origin}|${input.chainIds.join()}` : undefined;
+    if (!key || !shared.has(key)) await waitOutCooldown(input.origin);
+    const newSite = !(await getPermissions())[input.origin]?.length;
+    if (requester?.gone) throw new UserRejectedError();
+
+    const existing = key && shared.get(key);
+    if (existing) {
+      if (requester) pending.get(existing.id)?.requesters.add(requester);
+      return existing.done;
+    }
+
+    assertMayPrompt(input.origin);
+    if (newSite) {
+      assertRoomForNewSite();
+      newSiteOpenings.push(Date.now());
+    }
+
+    const id = crypto.randomUUID();
+    const approval = { ...input, id } as Approval;
+    const requesters = new Set(requester ? [requester] : []);
+    const done = new Promise<unknown>((resolve, reject) => pending.set(id, { approval, resolve, reject, requesters }));
+    if (platform.singleApprovalScreen) {
+      // Shown in arrival order: the screen only moves on once the user has answered this one.
+      const settled = done.catch(() => {});
+      const turn = screenFree;
+      screenFree = turn.then(() => settled);
+      void turn.then(() => (pending.has(id) ? showApproval(id) : undefined));
+    } else {
+      void showApproval(id);
+    }
+    if (key) {
+      const clear = () => shared.delete(key);
+      shared.set(key, { id, done });
+      done.then(clear, clear);
     }
     return done;
+  }
+
+  function rejectPending(id: string, p: Pending) {
+    pending.delete(id);
+    const now = Date.now();
+    for (const [origin, at] of lastRejection) {
+      if (now - at >= REJECTION_COOLDOWN_MS) lastRejection.delete(origin);
+    }
+    lastRejection.set(p.approval.origin, now);
+    p.reject(new UserRejectedError());
+  }
+
+  function endPending(id: string, p: Pending) {
+    rejectPending(id, p);
+    if (p.handle !== undefined) platform.closeApproval(p.handle);
+  }
+
+  function cancelPending(matches: (approval: Approval) => boolean) {
+    for (const [id, p] of pending) {
+      if (matches(p.approval)) endPending(id, p);
+    }
+  }
+
+  /** The page behind a request closed or navigated away. */
+  function requesterGone(requester: Requester) {
+    requester.gone = true;
+    for (const [id, p] of pending) {
+      if (p.requesters.delete(requester) && !p.requesters.size) endPending(id, p);
+    }
+  }
+
+  function approvalForChains(approval: Approval, chainIds: string[]): boolean {
+    if (approval.type === "connect") return approval.chainIds.some((c) => chainIds.includes(c));
+    if (approval.type === "sign") return chainIds.includes(approval.chainId);
+    return approval.type === "suggest-chain" && chainIds.includes(approval.chain.chainId);
+  }
+
+  /** Only a grant that still stands may be signed under, however late the answer came. */
+  async function assertStillGranted(origin: string, chainId: string) {
+    if (!(await getPermissions())[origin]?.includes(chainId)) throw new UserRejectedError();
   }
 
   /** The approval screen was closed without an answer: reject its requests. */
   function approvalClosed(handle: unknown) {
     for (const [id, p] of pending) {
-      if (p.handle === handle) {
-        pending.delete(id);
-        p.reject(new UserRejectedError());
-      }
+      if (p.handle === handle) rejectPending(id, p);
     }
   }
 
   function settleApproval(id: string, approved: boolean, result?: unknown) {
     const p = pending.get(id);
     if (!p) throw new Error("This request has expired");
-    pending.delete(id);
-    if (approved) p.resolve(result);
-    else p.reject(new UserRejectedError());
+    if (approved) {
+      pending.delete(id);
+      p.resolve(result);
+    } else {
+      rejectPending(id, p);
+    }
     if (p.handle !== undefined) platform.closeApproval(p.handle);
   }
 
-  async function ensureUnlocked(origin: string) {
+  async function ensureUnlocked(origin: string, requester?: Requester) {
     if (!(await keyring.hasVault())) throw new Error("Huallet has no wallet yet. Open the extension to create one.");
-    if (!(await keyring.isUnlocked())) await requestApproval({ type: "unlock", origin });
+    if (!(await keyring.isUnlocked())) await requestApproval({ type: "unlock", origin }, requester);
     if (!(await keyring.isUnlocked())) throw new KeyringLockedError();
   }
 
-  async function enable(origin: string, chainIds: string[]) {
-    const chains = await Promise.all(chainIds.map(chainById));
-    await ensureUnlocked(origin);
+  async function enable(origin: string, chainIds: string[], requester?: Requester) {
+    if (!chainIds.length) throw new Error("No chain ids provided");
+    const granted = (await getPermissions())[origin] ?? [];
+    // Limits apply before the lookup, or their answers would reveal which chains this wallet has.
+    if (chainIds.some((id) => !granted.includes(id))) {
+      await waitOutCooldown(origin);
+      assertMayPrompt(origin);
+      if (!granted.length) assertRoomForNewSite();
+    }
+    const known = await allChains();
+    const chains = chainIds.flatMap((id) => known.filter((c) => c.chainId === id));
+    // The error names no chain, so a batch can't be used to learn which chains this wallet has.
+    if (chains.length !== chainIds.length) throw new Error("Unknown chain id");
+    await ensureUnlocked(origin, requester);
     const perms = await getPermissions();
     const missing = chains.filter((c) => !perms[origin]?.includes(c.chainId));
     if (!missing.length) return;
-    await requestApproval({ type: "connect", origin, chainIds: missing.map((c) => c.chainId), chainNames: missing.map((c) => c.chainName) });
-    const latest = await getPermissions();
-    latest[origin] = [...new Set([...(latest[origin] ?? []), ...missing.map((c) => c.chainId)])];
-    await setPermissions(latest);
+    await requestApproval({ type: "connect", origin, chainIds: missing.map((c) => c.chainId), chainNames: missing.map((c) => c.chainName) }, requester);
+    await changePermissions((latest) => {
+      latest[origin] = [...new Set([...(latest[origin] ?? []), ...missing.map((c) => c.chainId)])];
+    });
   }
 
-  async function requirePermission(origin: string, chainId: string): Promise<ChainInfo> {
-    const chain = await chainById(chainId);
+  async function requirePermission(origin: string, chainId: string, requester?: Requester): Promise<ChainInfo> {
     const perms = await getPermissions();
-    if (!perms[origin]?.includes(chainId)) await enable(origin, [chainId]);
-    else await ensureUnlocked(origin);
-    return chain;
+    if (!perms[origin]?.includes(chainId)) await enable(origin, [chainId], requester);
+    else await ensureUnlocked(origin, requester);
+    return chainById(chainId);
   }
 
   async function serializedKey(chain: ChainInfo): Promise<SerializedKey> {
@@ -223,8 +385,13 @@ export function createWalletCore(platform: Platform) {
   }
 
   function directApproval(chain: ChainInfo, doc: SerializedSignDoc) {
-    const body = TxBody.decode(b64decode(doc.bodyBytes));
-    const authInfo = AuthInfo.decode(b64decode(doc.authInfoBytes));
+    const bodyBytes = b64decode(doc.bodyBytes);
+    const authInfoBytes = b64decode(doc.authInfoBytes);
+    if (!isFaithfulSignDoc(bodyBytes, authInfoBytes)) {
+      throw new Error("This transaction is encoded in a way Huallet can't show faithfully, so it can't be signed");
+    }
+    const body = TxBody.decode(bodyBytes);
+    const authInfo = AuthInfo.decode(authInfoBytes);
     const msgs: EncodeObject[] = body.messages.map((any) => {
       try {
         return { typeUrl: any.typeUrl, value: registry.decode(any) };
@@ -240,22 +407,18 @@ export function createWalletCore(platform: Platform) {
       json: msgsToJson(msgs),
       memo: body.memo,
       fee,
+      extras: directSignExtras(body, authInfo),
       chainName: chain.chainName,
     };
   }
 
   function aminoApproval(doc: StdSignDoc) {
     return {
-      messages: doc.msgs.map((m) => {
-        try {
-          return summarize(aminoTypes.fromAmino(m)) as ApprovalMsg;
-        } catch {
-          return { kind: "unknown", typeUrl: m.type, fields: {} } as ApprovalMsg;
-        }
-      }),
+      messages: doc.msgs.map((m) => summarizeAmino(m) as ApprovalMsg),
       json: JSON.stringify(doc.msgs, null, 2),
       memo: doc.memo,
       fee: { amount: doc.fee.amount.map((c) => ({ denom: c.denom, amount: c.amount })), gas: doc.fee.gas },
+      extras: aminoSignExtras(doc),
     };
   }
 
@@ -266,28 +429,36 @@ export function createWalletCore(platform: Platform) {
     return key;
   }
 
-  async function handleProvider(origin: string, method: string, params: unknown[]): Promise<unknown> {
+  async function handleProvider(origin: string, method: string, params: unknown[], requester?: Requester): Promise<unknown> {
+    // Requests from a page wake the extension worker, and with it could keep rescheduling the
+    // periodic check: the timeout is enforced here too, before anything uses the unlocked session.
+    await checkAutoLock();
     switch (method) {
       case "enable": {
         const ids = Array.isArray(params[0]) ? (params[0] as string[]) : [params[0] as string];
-        await enable(origin, ids.filter((x) => typeof x === "string"));
+        await enable(origin, ids.filter((x) => typeof x === "string"), requester);
         return null;
       }
       case "disable": {
-        const perms = await getPermissions();
-        const ids = params[0] === undefined ? undefined : Array.isArray(params[0]) ? (params[0] as string[]) : [params[0] as string];
-        if (!ids) delete perms[origin];
-        else perms[origin] = (perms[origin] ?? []).filter((c) => !ids.includes(c));
-        await setPermissions(perms);
+        // disable() arrives as [undefined], which JSON transports turn into [null].
+        const raw = params[0];
+        const ids = raw === undefined || raw === null ? undefined : (Array.isArray(raw) ? raw : [raw]).filter((x): x is string => typeof x === "string");
+        cancelPending((a) => a.origin === origin && (!ids || approvalForChains(a, ids)));
+        await changePermissions((perms) => {
+          if (!perms[origin]) return false;
+          if (!ids) delete perms[origin];
+          else perms[origin] = perms[origin].filter((c) => !ids.includes(c));
+        });
         return null;
       }
       case "getKey": {
-        const chain = await requirePermission(origin, String(params[0]));
+        const chain = await requirePermission(origin, String(params[0]), requester);
         return serializedKey(chain);
       }
       case "getKeysSettled": {
         const ids = (params[0] as string[]) ?? [];
-        await enable(origin, ids);
+        if (!ids.length) return [];
+        await enable(origin, ids, requester);
         return Promise.all(
           ids.map(async (id) => {
             try {
@@ -300,13 +471,14 @@ export function createWalletCore(platform: Platform) {
       }
       case "signDirect": {
         const [chainId, signer, doc] = params as [string, string, SerializedSignDoc];
-        const chain = await requirePermission(origin, chainId);
+        const chain = await requirePermission(origin, chainId, requester);
         if (doc.chainId !== chainId) throw new Error("Sign doc chain-id mismatch");
         const key = await checkSigner(chain, signer);
         if (key.type === "ledger") {
           throw new Error("Ledger accounts can only sign Amino transactions. The dApp should use getOfflineSignerAuto() or getOfflineSignerOnlyAmino().");
         }
-        await requestApproval({ type: "sign", origin, chainId, signer, mode: "direct", ...directApproval(chain, doc) });
+        await requestApproval({ type: "sign", origin, chainId, signer, mode: "direct", ...directApproval(chain, doc) }, requester);
+        await assertStillGranted(origin, chainId);
         await touch();
         const wallet = await keyring.getDirectSigner(key.id, chain);
         const signDoc = SignDoc.fromPartial({
@@ -328,7 +500,7 @@ export function createWalletCore(platform: Platform) {
       }
       case "signAmino": {
         const [chainId, signer, doc] = params as [string, string, StdSignDoc];
-        const chain = await requirePermission(origin, chainId);
+        const chain = await requirePermission(origin, chainId, requester);
         if (doc.chain_id !== chainId) throw new Error("Sign doc chain-id mismatch");
         const key = await checkSigner(chain, signer);
         const ledger = key.type === "ledger" ? { hdAccount: key.hdAccount, hdIndex: key.hdIndex, prefix: chain.bech32Config.bech32PrefixAccAddr } : undefined;
@@ -342,14 +514,15 @@ export function createWalletCore(platform: Platform) {
           ...aminoApproval(doc),
           ledger,
           signDoc: ledger ? doc : undefined,
-        });
+        }, requester);
+        await assertStillGranted(origin, chainId);
         await touch();
         if (ledger) return ledgerSignature(key, doc, result);
         return (await keyring.getAminoSigner(key.id, chain)).signAmino(signer, doc);
       }
       case "signArbitrary": {
         const [chainId, signer, data] = params as [string, string, { text?: string; b64?: string }];
-        const chain = await requirePermission(origin, chainId);
+        const chain = await requirePermission(origin, chainId, requester);
         const key = await checkSigner(chain, signer);
         const hasText = typeof data?.text === "string";
         const hasB64 = typeof data?.b64 === "string";
@@ -379,21 +552,28 @@ export function createWalletCore(platform: Platform) {
           data: shown,
           ledger,
           signDoc: ledger ? doc : undefined,
-        });
+        }, requester);
+        await assertStillGranted(origin, chainId);
         await touch();
         if (ledger) return (await ledgerSignature(key, doc, result)).signature;
         return (await (await keyring.getAminoSigner(key.id, chain)).signAmino(signer, doc)).signature;
       }
       case "experimentalSuggestChain": {
-        const chain = validateChainInfo(params[0]);
-        if (BUILTIN_CHAIN_IDS.has(chain.chainId) || (await customChains()).some((c) => c.chainId === chain.chainId)) return null;
-        await ensureUnlocked(origin);
-        await requestApproval({ type: "suggest-chain", origin, chain });
-        await saveCustomChain(chain);
+        const chain = withoutSiteClaims(validateChainInfo(params[0]));
+        if (BUILTIN_CHAIN_IDS.has(chain.chainId)) return null;
+        const stored = (await customChains()).find((c) => c.chainId === chain.chainId);
+        if (stored && (await getPermissions())[origin]?.includes(chain.chainId)) return null;
+        // Answering differently for a stored chain would tell any site which chains were added.
+        await ensureUnlocked(origin, requester);
+        await requestApproval({ type: "suggest-chain", origin, chain: stored ?? chain }, requester);
+        // Another site's suggestion may have been approved while this one waited.
+        if (!(await customChains()).some((c) => c.chainId === chain.chainId)) await saveCustomChain(chain);
         return null;
       }
       case "getChainInfosWithoutEndpoints": {
-        return (await allChains()).map((c) => ({ ...c, rpc: undefined, rest: undefined, rpcFallbacks: undefined, restFallbacks: undefined }));
+        const granted = (await getPermissions())[origin] ?? [];
+        const visible = [...BUILTIN_CHAINS, ...(await customChains()).filter((c) => granted.includes(c.chainId))];
+        return visible.map((c) => ({ ...c, rpc: undefined, rest: undefined, rpcFallbacks: undefined, restFallbacks: undefined }));
       }
       default:
         throw new Error(`Method not supported: ${method}`);
@@ -411,21 +591,25 @@ export function createWalletCore(platform: Platform) {
       case "status":
         return status();
       case "activity":
-        await touch();
+        // Activity can't revive a session whose time is already up.
+        await checkAutoLock();
+        if (await keyring.isUnlocked()) await touch();
         return null;
       case "create": {
+        // Before the keyring reports unlocked, so a concurrent request can't see a stale time and lock it.
+        await touch();
         const meta = await keyring.create(req.password, req.key);
         await local.set("selected-key", meta.id);
-        await touch();
         return meta;
       }
       case "unlock":
-        await keyring.unlock(req.password);
         await touch();
+        await keyring.unlock(req.password);
         await broadcastKeystoreChange();
         return null;
       case "lock":
         await keyring.lock();
+        cancelPending(() => true);
         await broadcastKeystoreChange();
         return null;
       case "addKey": {
@@ -454,7 +638,7 @@ export function createWalletCore(platform: Platform) {
         return r;
       }
       case "pendingBackupSecret":
-        return keyring.pendingBackupSecret(req.id);
+        return keyring.pendingBackupSecret(req.id, req.password);
       case "changePassword":
         return keyring.changePassword(req.oldPassword, req.newPassword);
       case "verifyPassword":
@@ -462,7 +646,17 @@ export function createWalletCore(platform: Platform) {
       case "reset":
         if ((await keyring.isUnlocked()) && !(await keyring.verifyPassword(req.password))) throw new WrongPasswordError();
         await keyring.reset();
+        // Answering one of these later would apply it to whatever wallet exists by then.
+        for (const [id, p] of pending) {
+          pending.delete(id);
+          p.reject(new UserRejectedError());
+          if (p.handle !== undefined) platform.closeApproval(p.handle);
+        }
         await local.remove("selected-key");
+        await changePermissions((perms) => {
+          resetNotice = { origins: new Set(Object.keys(perms)), until: Date.now() + RESET_NOTICE_MS };
+          for (const origin of Object.keys(perms)) delete perms[origin];
+        });
         await local.remove("permissions");
         await broadcastKeystoreChange();
         return null;
@@ -512,12 +706,12 @@ export function createWalletCore(platform: Platform) {
         return null;
       case "listPermissions":
         return getPermissions();
-      case "revokePermission": {
-        const perms = await getPermissions();
-        delete perms[req.origin];
-        await setPermissions(perms);
+      case "revokePermission":
+        cancelPending((a) => a.origin === req.origin);
+        await changePermissions((perms) => {
+          delete perms[req.origin];
+        });
         return null;
-      }
     }
   }
 
@@ -528,7 +722,7 @@ export function createWalletCore(platform: Platform) {
     return undefined;
   }
 
-  return { handleUi, handleProvider, errorCode, checkAutoLock, approvalClosed };
+  return { handleUi, handleProvider, errorCode, checkAutoLock, approvalClosed, requesterGone, mayReceiveKeystoreEvents };
 }
 
 export type WalletCore = ReturnType<typeof createWalletCore>;

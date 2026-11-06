@@ -3,7 +3,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Alert, Button, CopyButton, Field, Input, PasswordInput, Tabs, Textarea, cx } from "@/components/ui";
 import { useT } from "@/i18n";
 import { passwordStrength } from "@/lib/crypto/vault";
-import { generateMnemonic, isValidMnemonic, isValidPrivateKey, normalizeMnemonic, type NewKey } from "@/lib/keyring/keyring";
+import { generateMnemonic, isValidMnemonic, isValidPrivateKey, normalizeMnemonic, parseHdField, type NewKey } from "@/lib/keyring/keyring";
 
 export function MnemonicGrid({ words, blurred }: { words: string[]; blurred?: boolean }) {
   return (
@@ -117,6 +117,7 @@ export function VerifyMnemonic({ mnemonic, onVerified, onBack, onSkip }: { mnemo
               onChange={(e) => setAnswers((a) => ({ ...a, [p]: e.target.value }))}
               autoComplete="off"
               autoCapitalize="off"
+              autoCorrect="off"
               spellCheck={false}
               invalid={error && (answers[p] ?? "").trim().toLowerCase() !== words[p]}
             />
@@ -151,16 +152,18 @@ export function ImportSecret({ onNext, onBack }: { onNext: (k: Omit<NewKey, "nam
 
   const valid = mode === "mnemonic" ? isValidMnemonic(value) : isValidPrivateKey(value);
   const wordCount = normalizeMnemonic(value).split(" ").filter(Boolean).length;
-  const acc = Number(hdAccount);
-  const idx = Number(hdIndex);
-  const hdValid = Number.isInteger(acc) && acc >= 0 && Number.isInteger(idx) && idx >= 0;
+  const acc = parseHdField(hdAccount);
+  const idx = parseHdField(hdIndex);
+  const hdFieldsValid = Number.isInteger(acc) && Number.isInteger(idx);
+  // Private keys have no derivation path, whatever was typed before switching.
+  const hdValid = mode !== "mnemonic" || hdFieldsValid;
 
   return (
     <form
       className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid && hdValid) onNext({ type: mode, secret: value, hdAccount: acc, hdIndex: idx, backedUp: true });
+        if (valid && hdValid) onNext({ type: mode, secret: value, hdAccount: mode === "mnemonic" ? acc : 0, hdIndex: mode === "mnemonic" ? idx : 0, backedUp: true });
       }}
     >
       <div className="flex items-center justify-between gap-3">
@@ -200,7 +203,7 @@ export function ImportSecret({ onNext, onBack }: { onNext: (k: Omit<NewKey, "nam
           <button type="button" className="text-sm font-medium text-rust hover:underline" onClick={() => setAdvanced((a) => !a)}>
             {advanced ? t("onboarding.import.hideAdvanced") : t("onboarding.import.showAdvanced")}
           </button>
-          {advanced && (
+          {(advanced || !hdFieldsValid) && (
             <div className="mt-3 space-y-2 rounded-xl border border-line p-3">
               <p className="text-xs text-muted">{t("onboarding.import.hdHint")}</p>
               <div className="flex items-center gap-2 font-mono text-sm">
@@ -209,6 +212,7 @@ export function ImportSecret({ onNext, onBack }: { onNext: (k: Omit<NewKey, "nam
                 <span className="text-muted">'/0/</span>
                 <Input className="w-20" inputMode="numeric" value={hdIndex} onChange={(e) => setHdIndex(e.target.value)} aria-label="index" />
               </div>
+              {!hdFieldsValid && <p className="text-xs text-danger">{t("onboarding.import.hdInvalid")}</p>}
             </div>
           )}
         </div>

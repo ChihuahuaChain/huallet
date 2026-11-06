@@ -12,6 +12,8 @@ export interface WalletBackend {
   getSigner(chain: ChainInfo): Promise<OfflineSigner>;
   /** False when the account can't hold an address on `chain` (e.g. a Ledger key on an Ethermint chain). Absent means every chain. */
   supportsChain?(chain: ChainInfo): boolean;
+  /** Shows the account's address for `chain` on a hardware device and returns what the device derived. */
+  showAddress?(chain: ChainInfo): Promise<string>;
 }
 
 interface WalletState {

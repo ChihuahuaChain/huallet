@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAmount, fromBaseUnits, toBaseUnits } from "./format";
+import { formatAmount, formatDateTime, fromBaseUnits, memoLooksSecret, timeUntil, toBaseUnits } from "./format";
 import { computeFee } from "./cosmos/tx";
 import { BUILTIN_CHAINS } from "./chains/builtin";
 
@@ -23,5 +23,29 @@ describe("amounts", () => {
     expect(computeFee(huahua, "average", 200_000).amount[0]).toEqual({ denom: "uhuahua", amount: "250000000" });
     const atom = BUILTIN_CHAINS[1].feeCurrencies[0];
     expect(computeFee(atom, "average", 100_001).amount[0].amount).toBe("2501");
+  });
+});
+
+describe("remote timestamps", () => {
+  it("tolerates invalid values instead of throwing during render", () => {
+    for (const bad of ["not a date", "", {} as unknown as string]) {
+      expect(formatDateTime(bad, "en")).toBe("—");
+      expect(timeUntil(bad, "en")).toBe("—");
+    }
+  });
+
+  it("still formats valid ones", () => {
+    expect(formatDateTime("2026-01-02T03:04:05Z", "en")).toContain("2026");
+    expect(timeUntil(new Date(Date.now() + 2 * 86_400_000).toISOString(), "en")).toBe("in 2 days");
+  });
+});
+
+describe("memoLooksSecret", () => {
+  it("flags recovery phrases and private keys only", () => {
+    expect(memoLooksSecret(Array(12).fill("word").join(" "))).toBe(true);
+    expect(memoLooksSecret("ab".repeat(32))).toBe(true);
+    expect(memoLooksSecret("0x" + "ab".repeat(32))).toBe(true);
+    expect(memoLooksSecret("invoice 42")).toBe(false);
+    expect(memoLooksSecret("")).toBe(false);
   });
 });

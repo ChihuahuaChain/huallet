@@ -8,8 +8,8 @@ import { Alert, Badge, Button, Card, Field, Input, Modal, Spinner, Tabs, Textare
 import { useLocale, useT } from "@/i18n";
 import { fetchDirectory, fetchRegistryChain } from "@/lib/chains/registry";
 import { bech32ConfigFromPrefix, keyAlgoOf, type ChainInfo } from "@/lib/chains/types";
-import { validateChainInfo } from "@/lib/chains/validate";
-import { probeRest, probeRpc } from "@/lib/cosmos/rest";
+import { validateChainInfo, withoutSiteClaims } from "@/lib/chains/validate";
+import { getNodeChainId, probeRest, probeRpc } from "@/lib/cosmos/rest";
 import { isBuiltinChain, useAllChains, useChainsStore } from "@/state/chains";
 import { useSortPref } from "@/state/settings";
 
@@ -131,7 +131,7 @@ function AddChainModal({ onClose }: { onClose: () => void }) {
             ]}
           />
           {source === "registry" && <RegistrySearch onPick={(name) => prepare(() => fetchRegistryChain(name))} />}
-          {source === "json" && <JsonImport onSubmit={(json) => prepare(() => validateChainInfo(JSON.parse(json)))} />}
+          {source === "json" && <JsonImport onSubmit={(json) => prepare(() => withoutSiteClaims(validateChainInfo(JSON.parse(json))))} />}
           {source === "manual" && <ManualForm onSubmit={(c) => prepare(() => validateChainInfo(c))} />}
           {error && <Alert tone="danger" icon={<XCircle className="size-4 text-danger" />}>{error}</Alert>}
         </div>
@@ -276,6 +276,9 @@ function ChainPreview({ chain, onBack, onConfirm }: { chain: ChainInfo; onBack: 
   const t = useT();
   const [ack, setAck] = useState(false);
   const fee = chain.feeCurrencies[0];
+  const unique = (primary: string, fallbacks: string[] = []) => [...new Set([primary, ...fallbacks])];
+  const node = useQuery({ queryKey: ["node-chain-id", chain.chainId, chain.rest], queryFn: () => getNodeChainId(chain), retry: false, staleTime: 60_000 });
+  const nodeMismatch = !!node.data && node.data !== chain.chainId;
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
@@ -293,9 +296,12 @@ function ChainPreview({ chain, onBack, onConfirm }: { chain: ChainInfo; onBack: 
       </dl>
       <div className="space-y-2">
         <div className="text-sm font-medium">{t("chains.endpointCheck")}</div>
-        <ProbeRow label="RPC" url={chain.rpc} probe={probeRpc} expected={chain.chainId} />
-        <ProbeRow label="REST" url={chain.rest} probe={probeRest} expected={chain.chainId} />
+        {unique(chain.rpc, chain.rpcFallbacks).map((url) => <ProbeRow key={url} label="RPC" url={url} probe={probeRpc} expected={chain.chainId} />)}
+        {unique(chain.rest, chain.restFallbacks).map((url) => <ProbeRow key={url} label="REST" url={url} probe={probeRest} expected={chain.chainId} />)}
       </div>
+      {nodeMismatch && (
+        <Alert tone="danger" icon={<XCircle className="size-4 text-danger" />}>{t("chains.nodeMismatch", { actual: node.data!, expected: chain.chainId })}</Alert>
+      )}
       {keyAlgoOf(chain) === "ethsecp256k1" && (
         <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />}>{t("chains.evmWarning")}</Alert>
       )}
@@ -308,7 +314,7 @@ function ChainPreview({ chain, onBack, onConfirm }: { chain: ChainInfo; onBack: 
       </label>
       <div className="flex gap-2">
         <Button variant="secondary" onClick={onBack}>{t("common.back")}</Button>
-        <Button block disabled={!ack} onClick={onConfirm}>{t("chains.add")}</Button>
+        <Button block disabled={!ack || nodeMismatch} onClick={onConfirm}>{t("chains.add")}</Button>
       </div>
     </div>
   );

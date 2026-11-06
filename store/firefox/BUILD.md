@@ -39,7 +39,12 @@ The build script is `scripts/build-extension.mjs`. Entry points:
   (and localhost) expose the wallet provider (`window.huallet`) so websites can
   request connections and signatures; every request opens a Huallet approval window.
 - No data is collected (`data_collection_permissions: none`). Network requests go only to public blockchain
-  RPC/REST endpoints, CoinGecko (prices, optional) and the Cosmos chain registry.
+  RPC/REST endpoints, CoinGecko (prices, optional), the Cosmos chain registry (`raw.githubusercontent.com`),
+  cosmos.directory (including `validators.cosmos.directory` for validator details and logos), the Osmosis router
+  (`sqs.osmosis.zone`, when swapping on Osmosis) and asset list (`raw.githubusercontent.com`), the Nym node lists
+  (`api.nym.spectredao.net`, `validator.nymtech.net`, when staking on Nym) and the Chihuahua news feed
+  (`service.chihuahua.wtf`, optional). Logos load from the URLs in chain and validator metadata. Dogtags names
+  resolve through the chain's REST endpoint; `tags.chihuahua.wtf` opens only from a link.
 - Ledger hardware wallets are not available on Firefox (no WebHID); the UI says so.
 - Test mnemonic without funds, for trying the wallet:
   `abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about`

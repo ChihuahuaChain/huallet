@@ -49,8 +49,9 @@ export class Reassembler {
 
   push(frame: Uint8Array): Uint8Array | null {
     let p = 0;
+    const header = (this.kind === "hid" ? 5 : 3) + (this.seq === 0 ? 2 : 0);
+    if (frame.length < header) throw new Error("Short frame");
     if (this.kind === "hid") {
-      if (frame.length < 5) throw new Error("Short HID frame");
       const ch = (frame[0] << 8) | frame[1];
       if (ch !== this.channel) throw new Error(`Unexpected HID channel ${ch.toString(16)}`);
       p = 2;

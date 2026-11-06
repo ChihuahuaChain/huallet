@@ -22,7 +22,7 @@ function mulberry32(a: number): () => number {
 }
 
 /**
- * A MetaMask-style generated avatar: a colored background plus a few rotated
+ * A generated avatar: a colored background plus a few rotated
  * shapes, derived deterministically from `seed` (typically an account address).
  */
 export function AddressAvatar({ seed, size = 36, className }: { seed: string; size?: number; className?: string }) {

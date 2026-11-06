@@ -1,7 +1,7 @@
 import { Calendar, Coins, Flame, Gift, Handshake, Megaphone, Rocket, Sparkles, Star, Sunrise, Tag, TrendingUp, Trophy, Wallet, type LucideIcon } from "lucide-react";
 
 /**
- * Promotional "news" cards shown on the desktop dashboard, MetaMask-style:
+ * Promotional "news" cards shown on the desktop dashboard:
  * one card at a time, with a stack peeking out behind when more are queued.
  *
  * The list comes from the shared Chihuahua news feed (PROMOS_URL), which also drives
@@ -12,8 +12,8 @@ import { Calendar, Coins, Flame, Gift, Handshake, Megaphone, Rocket, Sparkles, S
  * again (the id is remembered in settings). Editing a card's text keeps it
  * dismissed; giving a card a NEW id makes it resurface as fresh news.
  *
- * Feed entries are data only: text is rendered as text, links must be https and
- * icons come from the fixed set below.
+ * Feed entries are data only: text is rendered as text, links must be https to a
+ * Chihuahua host and icons come from the fixed set below.
  */
 export const PROMOS_URL = "https://service.chihuahua.wtf/promos.json";
 
@@ -58,6 +58,19 @@ const ICONS: Record<string, LucideIcon> = {
   handshake: Handshake,
 };
 
+/** Feed cards may link only to Chihuahua sites. */
+const isChihuahuaHost = (host: string) => host === "chihuahua.wtf" || host.endsWith(".chihuahua.wtf");
+
+function isAllowedLink(url: string): boolean {
+  if (!/^https:\/\/[^\s"'<>]+$/.test(url)) return false;
+  try {
+    const u = new URL(url);
+    return !u.username && !u.password && !u.port && isChihuahuaHost(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 /** Maps one feed entry to a card, or null when it is invalid, not for Huallet, or out of its date window. */
@@ -72,7 +85,7 @@ export function parsePromo(raw: unknown, now = Date.now()): Promo | null {
   const id = str(p.id);
   const url = str(p.url);
   const title = str(p.title);
-  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id) || !title || !/^https:\/\/[^\s"'<>]+$/.test(url)) return null;
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id) || !title || !isAllowedLink(url)) return null;
   const accent = /^#[0-9a-fA-F]{6}$/.test(str(p.accent)) ? str(p.accent) : "#F0A841";
   return {
     id,
@@ -96,6 +109,12 @@ export function parseFeed(feed: unknown, now = Date.now()): Promo[] {
   return list
     .map((p) => parsePromo(p, now))
     .filter((p): p is Promo => !!p && !seen.has(p.id) && !!seen.add(p.id));
+}
+
+/** What to keep of a feed between sessions: its usable Huallet entries, in the feed's own format. */
+export function feedForCache(feed: unknown, now = Date.now()): { promos: unknown[] } {
+  const list = (feed as { promos?: unknown } | null)?.promos;
+  return { promos: Array.isArray(list) ? list.filter((p) => parsePromo(p, now)) : [] };
 }
 
 /** Copy of the feed shipped with the app (same format as promos.json). */

@@ -29,6 +29,29 @@ describe("USB HID framing", () => {
   });
 });
 
+describe("short frames", () => {
+  it.each([
+    ["hid", [0x01, 0x01, 0x05, 0x00]],
+    ["hid", [0x01, 0x01, 0x05, 0x00, 0x00, 0x00]],
+    ["ble", [0x05, 0x00]],
+    ["ble", [0x05, 0x00, 0x00, 0x00]],
+  ] as const)("rejects a %s first frame without a full header: %j", (kind, frame) => {
+    expect(() => new Reassembler(kind).push(new Uint8Array(frame))).toThrow(/Short frame/);
+  });
+
+  it("rejects a continuation frame without a full header", () => {
+    const r = new Reassembler("ble");
+    expect(r.push(bleFrames(apdu(40), 20)[0])).toBeNull();
+    expect(() => r.push(new Uint8Array([0x05, 0x00]))).toThrow(/Short frame/);
+  });
+
+  it("accepts a continuation frame that is only a header", () => {
+    const r = new Reassembler("ble");
+    expect(r.push(bleFrames(apdu(40), 20)[0])).toBeNull();
+    expect(r.push(new Uint8Array([0x05, 0x00, 0x01]))).toBeNull();
+  });
+});
+
 describe("Bluetooth framing", () => {
   it("splits by MTU: 5-byte header first, then 3-byte headers", () => {
     const f = bleFrames(apdu(40), 20);

@@ -10,12 +10,12 @@ import "../extension/content/inpage";
 
 interface NativeBridge {
   postMessage(json: string): void;
+  onmessage: ((e: { data: string }) => void) | null;
 }
 
 declare global {
   interface Window {
     HualletNative?: NativeBridge;
-    __hualletDeliver?: (envelope: Record<string, unknown>) => void;
     __hualletBridge?: boolean;
   }
 }
@@ -39,7 +39,9 @@ if (!window.__hualletBridge) {
   // Native -> page: deliver a response envelope ({ id, ok, result, error }) or a
   // keystore-change event ({ event: "keystorechange" }) to the injected
   // provider, which listens for CONTENT_SOURCE messages.
-  window.__hualletDeliver = (envelope) => {
-    window.postMessage({ ...envelope, source: CONTENT_SOURCE }, window.location.origin);
-  };
+  if (window.HualletNative) {
+    window.HualletNative.onmessage = (e) => {
+      window.postMessage({ ...(JSON.parse(e.data) as Record<string, unknown>), source: CONTENT_SOURCE }, window.location.origin);
+    };
+  }
 }

@@ -5,4 +5,5 @@
     <string name="package_name">wtf.chihuahua.huallet</string>
     <string name="custom_url_scheme">wtf.chihuahua.huallet</string>
     <string name="nfc_service_description">Huallet payment request</string>
+    <string name="touch_obscured">Another app is drawing over Huallet, so this tap was ignored. Turn off the overlay, such as a screen filter, to continue.</string>
 </resources>

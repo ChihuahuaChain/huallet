@@ -79,7 +79,7 @@ const base = {
     { matches, js: ["content.js"], run_at: "document_start", all_frames: false },
     { matches, js: ["inpage.js"], run_at: "document_start", all_frames: false, world: "MAIN" },
   ],
-  content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'" },
+  content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'; base-uri 'none'; form-action 'none'" },
 };
 
 const manifests = {

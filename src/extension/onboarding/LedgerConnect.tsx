@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Alert, Button, Field, Input } from "@/components/ui";
 import { useT } from "@/i18n";
 import { extApi } from "@/lib/kv";
-import type { NewKey } from "@/lib/keyring/keyring";
+import { parseHdField, type NewKey } from "@/lib/keyring/keyring";
 import { isLedgerSupported, isNativeLedger, readLedgerPubkey, showAddressOnLedger } from "../ledger/ledger";
 import { isFullTab } from "../popup/view";
 
@@ -20,9 +20,9 @@ export function LedgerConnect({ onNext, onBack }: { onNext: (k: Omit<NewKey, "na
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState("");
 
-  const acc = Number(account);
-  const idx = Number(index);
-  const pathOk = Number.isInteger(acc) && acc >= 0 && Number.isInteger(idx) && idx >= 0;
+  const acc = parseHdField(account);
+  const idx = parseHdField(index);
+  const pathOk = Number.isInteger(acc) && Number.isInteger(idx);
   const address = (prefix: string) => (pubkey ? toBech32(prefix, rawSecp256k1PubkeyToRawAddress(fromHex(pubkey))) : "");
 
   if (!isLedgerSupported()) {
@@ -108,15 +108,16 @@ export function LedgerConnect({ onNext, onBack }: { onNext: (k: Omit<NewKey, "na
         <button type="button" className="text-sm font-medium text-rust hover:underline" onClick={() => setAdvanced((a) => !a)}>
           {advanced ? t("onboarding.import.hideAdvanced") : t("ledger.advanced")}
         </button>
-        {advanced && (
+        {(advanced || !pathOk) && (
           <div className="mt-3 space-y-2 rounded-xl border border-line p-3">
             <p className="text-xs text-muted">{t("ledger.pathHint")}</p>
             <div className="flex items-center gap-2 font-mono text-sm">
               <span className="text-muted">m/44'/118'/</span>
-              <Input className="w-20" inputMode="numeric" value={account} onChange={(e) => { setAccount(e.target.value); setPubkey(null); }} aria-label="account" />
+              <Input className="w-20" inputMode="numeric" disabled={!!busy} value={account} onChange={(e) => { setAccount(e.target.value); setPubkey(null); }} aria-label="account" />
               <span className="text-muted">'/0/</span>
-              <Input className="w-20" inputMode="numeric" value={index} onChange={(e) => { setIndex(e.target.value); setPubkey(null); }} aria-label="index" />
+              <Input className="w-20" inputMode="numeric" disabled={!!busy} value={index} onChange={(e) => { setIndex(e.target.value); setPubkey(null); }} aria-label="index" />
             </div>
+            {!pathOk && <p className="text-xs text-danger">{t("onboarding.import.hdInvalid")}</p>}
           </div>
         )}
       </div>

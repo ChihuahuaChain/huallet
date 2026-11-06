@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChainInfo } from "../chains/types";
 import { WRAPPED_DELEGATE } from "./msgEpoching";
-import { buildClaimRestake, feeReserve } from "./restake";
+import type { Delegation, Rewards } from "./rest";
+import { buildClaimRestake, feeReserve, restakeableRewards } from "./restake";
 
 const cur = { coinDenom: "T", coinMinimalDenom: "utok", coinDecimals: 6, gasPriceStep: { low: 0.01, average: 0.025, high: 0.04 } };
 const chain = (chainId: string, feeDenom = "utok") =>
@@ -24,9 +25,9 @@ describe("buildClaimRestake", () => {
     const c = chain("c-1");
     const reserve = feeReserve(c);
     const { msgs } = buildClaimRestake(c, "a", [{ validator: "v1", amount: reserve - 1n }, { validator: "v2", amount: 10n }], 0n);
-    expect(msgs).toHaveLength(2);
-    expect((msgs[1].value as { validatorAddress: string; amount: { amount: string } }).validatorAddress).toBe("v2");
-    expect((msgs[1].value as { amount: { amount: string } }).amount.amount).toBe("9");
+    expect(msgs.map((m) => m.typeUrl)).toEqual([WITHDRAW, WITHDRAW, DELEGATE]);
+    expect((msgs[2].value as { validatorAddress: string; amount: { amount: string } }).validatorAddress).toBe("v2");
+    expect((msgs[2].value as { amount: { amount: string } }).amount.amount).toBe("9");
   });
 
   it("builds nothing when rewards can't cover the fee", () => {
@@ -42,5 +43,45 @@ describe("buildClaimRestake", () => {
   it("uses the wrapped delegate on Babylon", () => {
     const { msgs } = buildClaimRestake(chain("bbn-1"), "a", [{ validator: "v", amount: 5n }], funded);
     expect(msgs.map((m) => m.typeUrl)).toEqual([WITHDRAW, WRAPPED_DELEGATE]);
+  });
+});
+
+describe("restakeableRewards", () => {
+  const delegations = (...vals: string[]) => vals.map((v) => ({ delegation: { validator_address: v }, balance: { denom: "utok", amount: "5" } })) as Delegation[];
+  const rewards = (total: string, ...rows: [string, string][]): Rewards => ({
+    total: [{ denom: "utok", amount: total }],
+    rewards: rows.map(([validator_address, amount]) => ({ validator_address, reward: [{ denom: "utok", amount }] })),
+  });
+
+  it("keeps rewards of delegated validators, in whole units", () => {
+    expect(restakeableRewards(rewards("150.9", ["v1", "100.5"], ["v2", "50.4"]), delegations("v1", "v2"), "utok")).toEqual([
+      { validator: "v1", amount: 100n },
+      { validator: "v2", amount: 50n },
+    ]);
+  });
+
+  it("ignores a validator the delegations reply does not list", () => {
+    expect(restakeableRewards(rewards("150", ["evil", "100"], ["v2", "50"]), delegations("v2"), "utok")).toEqual([{ validator: "v2", amount: 50n }]);
+  });
+
+  it("caps amounts at the reported total and counts a validator once", () => {
+    expect(restakeableRewards(rewards("120", ["v1", "100"], ["v2", "50"]), delegations("v1", "v2"), "utok")).toEqual([
+      { validator: "v1", amount: 100n },
+      { validator: "v2", amount: 20n },
+    ]);
+    expect(restakeableRewards(rewards("500", ["v1", "100"], ["v1", "100"]), delegations("v1"), "utok")).toEqual([{ validator: "v1", amount: 100n }]);
+  });
+
+  it("offers nothing until both replies are in", () => {
+    expect(restakeableRewards(undefined, delegations("v1"), "utok")).toEqual([]);
+    expect(restakeableRewards(rewards("100", ["v1", "100"]), [], "utok")).toEqual([]);
+  });
+
+  it("counts a reward consumed by the fee shortfall as credit only because it is still claimed", () => {
+    const c = chain("c-1");
+    const reserve = feeReserve(c);
+    const { msgs, credit } = buildClaimRestake(c, "a", [{ validator: "v1", amount: reserve - 1n }, { validator: "v2", amount: 10n }], 0n);
+    expect(msgs.filter((m) => m.typeUrl === WITHDRAW).map((m) => (m.value as { validatorAddress: string }).validatorAddress)).toEqual(["v1", "v2"]);
+    expect(credit).toBe(reserve + 9n);
   });
 });

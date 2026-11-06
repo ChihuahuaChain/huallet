@@ -7,6 +7,7 @@ import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertSidecar, verifyApkSigner } from "./release-checks.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -17,6 +18,8 @@ const dir = process.env.HUALLET_FDROID_DIR || join(homedir(), ".huallet-fdroid")
 if (!existsSync(join(dir, "config.yml"))) throw new Error(`${dir}/config.yml not found`);
 const apk = join(root, "release", `huallet-android-${version}.apk`);
 if (!existsSync(apk)) throw new Error(`${apk} not found: run npm run release:android first`);
+await assertSidecar(apk);
+verifyApkSigner(apk);
 
 const app = "wtf.chihuahua.huallet";
 cpSync(join(root, "store/fdroid/repo-metadata.yml"), join(dir, "metadata", `${app}.yml`));

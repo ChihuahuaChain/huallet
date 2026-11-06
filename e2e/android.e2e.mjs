@@ -44,6 +44,8 @@ async function launch() {
 }
 
 const errors = [];
+// The navigation exists only in the unlocked app.
+const UNLOCKED = `nav[aria-label="Main"]`;
 const text = (p) => p.evaluate(() => document.body.innerText);
 async function waitText(p, s, ms = 20000) {
   for (let t = 0; t < ms; t += 500) {
@@ -60,6 +62,11 @@ async function click(p, label) {
   }, label);
   if (!ok) throw new Error(`No button "${label}"`);
   await sleep(600);
+}
+async function lockWallet(p) {
+  await p.evaluate(() => (window.location.hash = "/settings"));
+  await sleep(1000);
+  await click(p, "Lock wallet");
 }
 async function type(p, selector, value) {
   for (const h of await p.$$(selector)) {
@@ -131,12 +138,12 @@ try {
   if (dark !== "dark" || light !== "light") throw new Error(`Theme did not follow the device: ${dark}/${light}`);
   log("theme follows the device night mode: dark → light");
 
-  await page.click(`button[aria-label="Lock wallet"]`);
+  await lockWallet(page);
   await waitText(page, "Unlock");
-  log("locked from the header");
+  log("locked from Settings");
   await type(page, "input[type=password]", PASSWORD);
   await click(page, "Unlock");
-  await page.waitForSelector(`button[aria-label="Lock wallet"]`, { timeout: 20000 });
+  await page.waitForSelector(UNLOCKED, { timeout: 20000 });
   log("unlocked with the password");
 
   browser.disconnect();
@@ -146,10 +153,10 @@ try {
   await type(page, "input[type=password]", "wrong-password");
   await click(page, "Unlock");
   await sleep(1500);
-  if (await page.$(`button[aria-label="Lock wallet"]`)) throw new Error("Unlocked with a wrong password");
+  if (await page.$(UNLOCKED)) throw new Error("Unlocked with a wrong password");
   await type(page, "input[type=password]", PASSWORD);
   await click(page, "Unlock");
-  await page.waitForSelector(`button[aria-label="Lock wallet"]`, { timeout: 20000 });
+  await page.waitForSelector(UNLOCKED, { timeout: 20000 });
   log("wrong password refused, right one accepted");
 
   // Swipe between the bottom-bar tabs with a real finger gesture.
@@ -179,7 +186,7 @@ try {
   log(`in-app QR scanner streams the camera (${cam}) and closes cleanly`);
 
   // Biometrics: needs a fingerprint enrolled on the emulator (adb emu finger).
-  await page.evaluate((h) => (window.location.hash = h), "/settings/security");
+  await page.evaluate((h) => (window.location.hash = h), "/settings");
   await waitText(page, "Biometric unlock");
   if ((await text(page)).includes("Add a fingerprint or face")) {
     log("biometrics skipped: no fingerprint enrolled on this device");
@@ -197,17 +204,17 @@ try {
     await waitText(page, "On for this device");
     log("biometric unlock turned on (password checked, fingerprint confirmed)");
 
-    await page.click(`button[aria-label="Lock wallet"]`);
+    await lockWallet(page);
     await waitText(page, "Unlock with biometrics");
     await finger();
-    await page.waitForSelector(`button[aria-label="Lock wallet"]`, { timeout: 20000 });
+    await page.waitForSelector(UNLOCKED, { timeout: 20000 });
     log("locked, then unlocked with the fingerprint (prompt shown automatically)");
 
     browser.disconnect();
     ({ browser, page } = await launch());
     await waitText(page, "Unlock with biometrics");
     await finger();
-    await page.waitForSelector(`button[aria-label="Lock wallet"]`, { timeout: 20000 });
+    await page.waitForSelector(UNLOCKED, { timeout: 20000 });
     log("after an app restart: unlocked with the fingerprint");
 
     await page.evaluate((h) => (window.location.hash = h), "/settings/accounts");
