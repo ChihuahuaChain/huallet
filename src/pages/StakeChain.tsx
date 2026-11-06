@@ -583,8 +583,8 @@ function StakeModal({
         </Field>
 
         {mode === "delegate" && rank !== undefined && rank <= 10 && (
-          <Alert tone="info" icon={<ArrowUpDown className="size-4 text-muted" />} title={t("stake.decentralizeTitle")}>
-            {t("stake.decentralizeBody", { rank })}
+          <Alert tone="info" icon={<ArrowUpDown className="size-4 text-muted" />} title={t("stake.decentralizeTitle", { rank })}>
+            {t("stake.decentralizeBody")}
           </Alert>
         )}
         {mode === "delegate" && (validator.jailed || validator.status !== "BOND_STATUS_BONDED") && (
