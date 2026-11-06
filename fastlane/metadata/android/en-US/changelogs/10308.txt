@@ -1,0 +1,3 @@
+- Security improvements
+- Restake rewards from the Dashboard and Stake pages
+- Babylon staking support
