@@ -23,7 +23,9 @@ import {
 import { useLocale, useT } from "@/i18n";
 import { feeCurrencyOf, stakeCurrencyOf, type ChainInfo } from "@/lib/chains/types";
 import type { RestakeOperator, Validator } from "@/lib/cosmos/rest";
-import { computeFee, msg, RESTAKE_GRANT_DURATION_SECONDS } from "@/lib/cosmos/tx";
+import { stakingMsgForChain, usesEpochedStaking } from "@/lib/cosmos/msgEpoching";
+import { buildClaimRestake, feeReserve, restakeShortfall } from "@/lib/cosmos/restake";
+import { msg, RESTAKE_GRANT_DURATION_SECONDS } from "@/lib/cosmos/tx";
 import { formatDateTime, formatPercent, fromBaseUnits, timeUntil, toBaseUnits, toNumber } from "@/lib/format";
 import { useAllChains } from "@/state/chains";
 import { NymStakeEntry } from "./NymStake";
@@ -64,10 +66,6 @@ function safeUrl(u?: string): string | undefined {
 }
 
 const VALIDATOR_SORTS = ["power", "commission", "nameAsc", "nameDesc"] as const;
-
-function feeReserve(chain: ChainInfo): bigint {
-  return BigInt(computeFee(feeCurrencyOf(chain), "high", 400_000).amount[0].amount);
-}
 
 export function StakeChain() {
   const { chainId = "" } = useParams();
@@ -139,12 +137,9 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
     );
   };
 
-  // When fees are paid in the staking token, keep enough back to cover them: trim the re-staked
-  // amount only by the shortfall the current balance can't already cover, so a funded account
-  // re-stakes the full reward.
-  const sameFeeDenom = feeCurrencyOf(chain).coinMinimalDenom === cur.coinMinimalDenom;
-  const restakeShortfall = sameFeeDenom && available < feeReserve(chain) ? feeReserve(chain) - available : 0n;
-  const restakeAmountOf = (r: bigint) => (r > restakeShortfall ? r - restakeShortfall : 0n);
+  const shortfall = restakeShortfall(chain, available);
+  const restakeAmountOf = (r: bigint) => (r > shortfall ? r - shortfall : 0n);
+  const epoched = usesEpochedStaking(chain.chainId);
 
   const fiat = (x: bigint) => (price === undefined ? undefined : toNumber(x, cur.coinDecimals) * price);
   const claim = (vals: string[]) =>
@@ -152,17 +147,7 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
     requestTx({ chain, title: t("stake.claimTitle", { chain: chain.chainName }), msgs: vals.map((v) => msg.withdrawRewards(address, v)) });
   const claimRestake = (vals: string[]) => {
     if (!address) return;
-    // The shortfall is held back once across the whole batch, not once per validator.
-    let held = restakeShortfall;
-    const msgs = vals.flatMap((v) => {
-      const r = rewardOf(v);
-      const keep = r < held ? r : held;
-      held -= keep;
-      const amt = r - keep;
-      return amt > 0n ? msg.claimAndRestake(address, v, cur.coinMinimalDenom, amt) : [];
-    });
-    // Claimed rewards land before the delegations run, so they fund the re-stake themselves.
-    const credit = sameFeeDenom ? vals.reduce((s, v) => s + rewardOf(v), 0n) : 0n;
+    const { msgs, credit } = buildClaimRestake(chain, address, vals.map((v) => ({ validator: v, amount: rewardOf(v) })), available);
     if (msgs.length) requestTx({ chain, title: t("stake.claimRestakeTitle", { chain: chain.chainName }), msgs, credit });
   };
 
@@ -252,7 +237,8 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
                     )}
                   </div>
                 </div>
-                {op && (
+                {/* Auto-compound bots send the standard delegate message, which an epoched chain rejects. Keep the row only to revoke. */}
+                {op && (active || !epoched) && (
                   <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-xs">
                     <Repeat className="size-3.5 text-muted" />
                     <span className="font-medium">{t("stake.autocompound")}</span>
@@ -495,12 +481,14 @@ function StakeModal({
 
   const submit = () => {
     if (!valid || parsed === null) return;
-    const m =
+    const m = stakingMsgForChain(
+      chain.chainId,
       mode === "delegate"
         ? msg.delegate(address, validator.operator_address, cur.coinMinimalDenom, parsed)
         : mode === "undelegate"
           ? msg.undelegate(address, validator.operator_address, cur.coinMinimalDenom, parsed)
-          : msg.redelegate(address, validator.operator_address, dest, cur.coinMinimalDenom, parsed);
+          : msg.redelegate(address, validator.operator_address, dest, cur.coinMinimalDenom, parsed),
+    );
     onClose();
     requestTx({
       chain,
@@ -582,6 +570,9 @@ function StakeModal({
           />
         </Field>
 
+        {usesEpochedStaking(chain.chainId) && (
+          <Alert tone="info" icon={<Clock className="size-4 text-muted" />}>{t("stake.epochNote")}</Alert>
+        )}
         {mode === "delegate" && rank !== undefined && rank <= 10 && (
           <Alert tone="info" icon={<ArrowUpDown className="size-4 text-muted" />} title={t("stake.decentralizeTitle", { rank })}>
             {t("stake.decentralizeBody")}

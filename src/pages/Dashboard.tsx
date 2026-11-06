@@ -12,6 +12,7 @@ import { useAccountChains, usePortfolio, usePrices } from "@/hooks/queries";
 import { useStakingOverview, type ChainStaking } from "@/hooks/useStakingOverview";
 import { useLocale, useT } from "@/i18n";
 import { stakeCurrencyOf, type ChainInfo } from "@/lib/chains/types";
+import { RestakeRewardsButton } from "@/components/RestakeRewardsButton";
 import { formatFiat, toNumber } from "@/lib/format";
 import { msg } from "@/lib/cosmos/tx";
 import { useChainsStore } from "@/state/chains";
@@ -276,9 +277,12 @@ export function Dashboard() {
                     <div className="text-sm font-semibold">{s.chain.chainName}</div>
                     <Amount amount={s.rewards} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="text-xs" />
                   </div>
-                  <Button size="sm" onClick={() => claimAll(s, t("stake.claimTitle", { chain: s.chain.chainName }))}>
-                    {t("stake.claim")}
-                  </Button>
+                  <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                    <Button size="sm" onClick={() => claimAll(s, t("stake.claimTitle", { chain: s.chain.chainName }))}>
+                      {t("stake.claim")}
+                    </Button>
+                    <RestakeRewardsButton staking={s} variant="secondary" />
+                  </div>
                 </div>
               );
             })}

@@ -36,6 +36,7 @@ import {
 } from "../dex/msgOsmosis";
 import { mixnetAction } from "../nym/mixnet";
 import { createAuthzAminoConverters } from "./authzAmino";
+import { createEpochingAminoConverters, epochingRegistryTypes, unwrapStakingMsg } from "./msgEpoching";
 import { restPost, type VoteOption } from "./rest";
 
 export const registry = new Registry([
@@ -44,6 +45,7 @@ export const registry = new Registry([
   [MsgDirectSwap.typeUrl, MsgDirectSwap as unknown as GeneratedType],
   [MsgSwapExactAmountIn.typeUrl, MsgSwapExactAmountIn as unknown as GeneratedType],
   [MsgSplitRouteSwapExactAmountIn.typeUrl, MsgSplitRouteSwapExactAmountIn as unknown as GeneratedType],
+  ...epochingRegistryTypes,
 ]);
 
 export const aminoTypes = new AminoTypes({
@@ -52,6 +54,7 @@ export const aminoTypes = new AminoTypes({
   [MsgSplitRouteSwapExactAmountIn.typeUrl]: splitRouteSwapExactAmountInAminoConverter,
   ...createDefaultAminoConverters(),
   ...createAuthzAminoConverters(),
+  ...createEpochingAminoConverters(),
   "/cosmwasm.wasm.v1.MsgExecuteContract": {
     aminoType: "wasm/MsgExecuteContract",
     toAmino: ({ sender, contract, msg, funds }: MsgExecuteContract) => ({
@@ -266,14 +269,6 @@ export const msg = {
     };
   },
   /**
-   * "Claim & Restake" on the user's own signature: withdraw the pending reward from a
-   * validator, then delegate `amount` of it back. The withdraw runs first, crediting the
-   * reward to the account balance the delegate then spends.
-   */
-  claimAndRestake(delegator: string, validator: string, denom: string, amount: bigint): EncodeObject[] {
-    return [this.withdrawRewards(delegator, validator), this.delegate(delegator, validator, denom, amount)];
-  },
-  /**
    * Auto-compound (REStake): authorize a validator's bot (`grantee`) to claim and re-delegate
    * rewards for `validator` on the granter's behalf. Emits two MsgGrant: a StakeAuthorization
    * restricted to delegating to `validator`, and a generic grant to withdraw rewards. The grant
@@ -408,6 +403,8 @@ function grantExpiration(expiration: { seconds: bigint } | undefined): string {
 }
 
 export function summarize(m: EncodeObject): MsgSummary {
+  const unwrapped = unwrapStakingMsg(m);
+  if (unwrapped) return { ...summarize(unwrapped), typeUrl: m.typeUrl };
   const v = m.value as Record<string, unknown>;
   const coin = (c: unknown) => c as { denom: string; amount: string };
   switch (m.typeUrl) {

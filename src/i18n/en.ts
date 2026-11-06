@@ -375,6 +375,7 @@ export const en = {
   "stake.yourDelegation": "Your delegation",
   "stake.redelegateTo": "Redelegate to",
   "stake.chooseValidator": "Choose a validator…",
+  "stake.epochNote": "Staking changes on this chain are queued and take effect when the current epoch ends, up to about an hour later. Your balance and delegations may not update until then.",
   "stake.decentralizeTitle": "This is a top-{rank} validator",
   "stake.decentralizeBody": "Delegating to smaller validators helps keep the chain decentralized and resilient.",
   "stake.inactiveWarnTitle": "Validator not active",

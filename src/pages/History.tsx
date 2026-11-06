@@ -1,3 +1,4 @@
+import { unwrapStakingMsg } from "@/lib/cosmos/msgEpoching";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Coins, ExternalLink, Gift, History, Landmark, Repeat, Undo2, Zap, Rocket } from "lucide-react";
 import { PageHeader } from "@/components/layout/AppShell";
 import { Amount } from "@/components/Amount";
@@ -34,8 +35,11 @@ const ICONS = {
 
 function describe(tx: TxResponse, me: string): Row {
   const msgs = tx.tx.body.messages;
-  const m = msgs[0] ?? { "@type": "" };
-  const type = m["@type"];
+  const first = msgs[0] ?? { "@type": "" };
+  // Wrapped staking messages hold the standard message, without its @type.
+  const unwrapped = unwrapStakingMsg({ typeUrl: first["@type"], value: first });
+  const m = (unwrapped?.value ?? first) as typeof first;
+  const type = unwrapped?.typeUrl ?? first["@type"];
   const count = msgs.length;
   const coin0 = (x: unknown) => (Array.isArray(x) ? (x[0] as Coin) : (x as Coin | undefined));
   switch (type) {

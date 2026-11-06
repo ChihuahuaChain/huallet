@@ -336,6 +336,7 @@ const ko: Record<string, string> = {
   "stake.yourDelegation": "내 위임",
   "stake.redelegateTo": "재위임 대상",
   "stake.chooseValidator": "검증인 선택…",
+  "stake.epochNote": "이 체인에서는 스테이킹 변경 사항이 대기열에 들어가 현재 에포크가 끝날 때(최대 약 1시간 후) 적용됩니다. 그때까지 잔액과 위임이 업데이트되지 않을 수 있습니다.",
   "stake.decentralizeTitle": "이 검증인은 상위 {rank}위입니다",
   "stake.decentralizeBody": "더 작은 검증인에게 위임하면 체인의 탈중앙화와 복원력을 유지하는 데 도움이 됩니다.",
   "stake.inactiveWarnTitle": "비활성 검증인",

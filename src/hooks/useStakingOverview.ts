@@ -1,6 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import type { ChainInfo } from "@/lib/chains/types";
 import { stakeCurrencyOf } from "@/lib/chains/types";
+import type { ValidatorReward } from "@/lib/cosmos/restake";
 import { getDelegations, getRewards, getStakingApr, getUnbondings } from "@/lib/cosmos/rest";
 import { useAddresses } from "./queries";
 
@@ -11,6 +12,7 @@ export interface ChainStaking {
   rewards: bigint;
   unbonding: bigint;
   validatorsWithRewards: string[];
+  validatorRewards: ValidatorReward[];
   apr?: number | null;
   isLoading: boolean;
 }
@@ -38,15 +40,17 @@ export function useStakingOverview(chains: ChainInfo[]): ChainStaking[] {
     const rewards = r.data as Awaited<ReturnType<typeof getRewards>> | undefined;
     const unbondings = (u.data ?? []) as Awaited<ReturnType<typeof getUnbondings>>;
     const intPart = (s: string) => BigInt(s.split(".")[0] || "0");
+    const validatorRewards = (rewards?.rewards ?? [])
+      .map((x) => ({ validator: x.validator_address, amount: intPart(x.reward.find((c) => c.denom === denom)?.amount ?? "0") }))
+      .filter((x) => x.amount > 0n);
     return {
       chain,
       address: addresses[chain.chainId],
       staked: delegations.reduce((s, x) => s + BigInt(x.balance.amount), 0n),
       rewards: intPart(rewards?.total.find((c) => c.denom === denom)?.amount ?? "0"),
       unbonding: unbondings.reduce((s, x) => s + x.entries.reduce((t, e) => t + BigInt(e.balance), 0n), 0n),
-      validatorsWithRewards: (rewards?.rewards ?? [])
-        .filter((x) => x.reward.some((c) => c.denom === denom && intPart(c.amount) > 0n))
-        .map((x) => x.validator_address),
+      validatorsWithRewards: validatorRewards.map((x) => x.validator),
+      validatorRewards,
       apr: a.data as number | null | undefined,
       isLoading: d.isLoading || r.isLoading || !addresses[chain.chainId],
     };

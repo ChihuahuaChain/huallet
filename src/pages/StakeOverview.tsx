@@ -10,6 +10,7 @@ import { useLocale, useT } from "@/i18n";
 import { stakeCurrencyOf } from "@/lib/chains/types";
 import { formatPercent, toNumber } from "@/lib/format";
 import { useSortPref } from "@/state/settings";
+import { RestakeRewardsButton } from "@/components/RestakeRewardsButton";
 import { claimAll, UnsupportedChainsNote } from "./Dashboard";
 import { NymStakeEntry } from "./NymStake";
 
@@ -74,7 +75,7 @@ export function StakeOverview() {
           <span>{t("stake.apr")}</span>
           <span>{t("stake.staked")}</span>
           <span>{t("stake.rewards")}</span>
-          <span className="w-40" />
+          <span className="w-60" />
         </div>
         <div className="divide-y divide-line">
           {rows.map(({ s, i }) => {
@@ -103,10 +104,11 @@ export function StakeOverview() {
                   {s.isLoading ? <Skeleton className="h-4 w-20" /> : <Amount amount={s.rewards} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="text-sm" />}
                   <div className="text-xs text-muted"><Fiat value={fiat(s.rewards, i)} /></div>
                 </div>
-                <div className="flex w-auto items-center justify-end gap-2 md:w-40" onClick={(e) => e.stopPropagation()}>
+                <div className="flex w-auto flex-wrap items-center justify-end gap-2 md:w-60 md:flex-nowrap" onClick={(e) => e.stopPropagation()}>
                   <Button size="sm" variant="secondary" disabled={s.rewards === 0n} onClick={() => claimAll(s, t("stake.claimTitle", { chain: s.chain.chainName }))}>
                     {t("stake.claim")}
                   </Button>
+                  <RestakeRewardsButton staking={s} variant="secondary" />
                   <Button size="sm" variant="ghost" onClick={() => navigate(`/stake/${encodeURIComponent(s.chain.chainId)}`)} aria-label={t("stake.manage")}>
                     <ChevronRight className="size-4" />
                   </Button>

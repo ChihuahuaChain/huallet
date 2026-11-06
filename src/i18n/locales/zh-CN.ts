@@ -336,6 +336,7 @@ const zhCN: Record<string, string> = {
   "stake.yourDelegation": "你的委托",
   "stake.redelegateTo": "重新委托给",
   "stake.chooseValidator": "选择一个验证人…",
+  "stake.epochNote": "在此链上，质押变更会进入队列，并在当前纪元结束时生效，最多约一小时后。在此之前，余额和委托可能不会更新。",
   "stake.decentralizeTitle": "这是一个排名前 {rank} 的验证人",
   "stake.decentralizeBody": "委托给较小的验证人有助于保持链的去中心化和韧性。",
   "stake.inactiveWarnTitle": "验证人未处于活跃状态",

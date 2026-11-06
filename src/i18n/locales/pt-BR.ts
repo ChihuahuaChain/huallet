@@ -336,6 +336,7 @@ const ptBR: Record<string, string> = {
   "stake.yourDelegation": "Sua delegação",
   "stake.redelegateTo": "Redelegar para",
   "stake.chooseValidator": "Escolha um validador…",
+  "stake.epochNote": "Nesta rede, as alterações de staking entram em fila e passam a valer quando a época atual termina, até cerca de uma hora depois. Seu saldo e suas delegações podem não ser atualizados até lá.",
   "stake.decentralizeTitle": "Este é um validador no top {rank}",
   "stake.decentralizeBody": "Delegar a validadores menores ajuda a manter a chain descentralizada e resiliente.",
   "stake.inactiveWarnTitle": "Validador não está ativo",

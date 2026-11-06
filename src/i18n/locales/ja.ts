@@ -336,6 +336,7 @@ const ja: Record<string, string> = {
   "stake.yourDelegation": "あなたの委任",
   "stake.redelegateTo": "再委任先",
   "stake.chooseValidator": "バリデータを選択…",
+  "stake.epochNote": "このチェーンではステーキングの変更はキューに入り、現在のエポック終了時（最長で約1時間後）に反映されます。それまで残高と委任が更新されない場合があります。",
   "stake.decentralizeTitle": "これは上位{rank}位のバリデータです",
   "stake.decentralizeBody": "より小規模なバリデータに委任することで、チェーンの分散性と耐障害性を保つのに役立ちます。",
   "stake.inactiveWarnTitle": "バリデータが非アクティブです",

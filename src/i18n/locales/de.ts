@@ -336,6 +336,7 @@ const de: Record<string, string> = {
   "stake.yourDelegation": "Deine Delegation",
   "stake.redelegateTo": "Umdelegieren an",
   "stake.chooseValidator": "Validator wählen…",
+  "stake.epochNote": "Staking-Änderungen werden auf dieser Chain in eine Warteschlange gestellt und erst zum Ende der aktuellen Epoche wirksam, also bis zu etwa einer Stunde später. Guthaben und Delegationen werden möglicherweise erst dann aktualisiert.",
   "stake.decentralizeTitle": "Dies ist ein Top-{rank}-Validator",
   "stake.decentralizeBody": "Delegieren an kleinere Validatoren hilft, das Netzwerk dezentral und widerstandsfähig zu halten.",
   "stake.inactiveWarnTitle": "Validator nicht aktiv",
