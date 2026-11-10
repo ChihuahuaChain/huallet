@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Amount, Fiat, MASK } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
 import { requestTx } from "@/components/TxModal";
-import { Alert, Badge, Button, Card, CardHeader, EmptyState, Input, Skeleton, TokenIcon, Toggle, cx } from "@/components/ui";
+import { Alert, Badge, Button, Card, CardHeader, EmptyState, IconHint, Input, Skeleton, TokenIcon, Toggle, cx } from "@/components/ui";
 import { Mascot } from "@/components/Logo";
 import { PromoCards } from "@/components/PromoCards";
 import { SortSelect } from "@/components/SortSelect";
@@ -73,6 +73,7 @@ export function Dashboard() {
   const portfolio = usePortfolio();
   const staking = useStakingOverview(chains);
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [sort, setSort] = useSortPref("assets", ASSET_SORTS, "value");
 
   const geckoIds = useMemo(
@@ -154,15 +155,11 @@ export function Dashboard() {
             <div className="flex min-w-0 items-center gap-1.5 font-semibold">
               <span className="truncate">{b.asset.coinDenom}</span>
               {!b.asset.verified && b.asset.bridged && <Badge tone="neutral" className="shrink-0">{t("assets.ibc")}</Badge>}
-              {/* "Unverified" is long: the text badge where there's room (sm+), a compact icon in the
-                  narrow popup / side panel so the token name and amount keep their space. */}
+              {/* Icon only, so the token name keeps its space; the label shows on hover or tap. */}
               {!b.asset.verified && !b.asset.bridged && (
-                <>
-                  <Badge tone="warning" className="hidden shrink-0 sm:inline-flex">{t("assets.unverified")}</Badge>
-                  <span className="shrink-0 text-warning sm:hidden" title={t("assets.unverified")} aria-label={t("assets.unverified")}>
-                    <ShieldQuestion className="size-4" />
-                  </span>
-                </>
+                <IconHint label={t("assets.unverified")} className="shrink-0 text-warning">
+                  <ShieldQuestion className="size-4" />
+                </IconHint>
               )}
             </div>
             <div className="truncate text-xs text-muted">{chain.chainName}</div>
@@ -226,17 +223,41 @@ export function Dashboard() {
       <UnreadableStakingNote staking={staking} />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <Card className="min-w-0">
+        <Card className="@container min-w-0">
           <CardHeader
             title={t("dashboard.assets")}
             action={
-              <div className="w-44">
-                <Input placeholder={t("common.search")} value={query} onChange={(e) => setQuery(e.target.value)} className="h-9" aria-label={t("common.search")} right={<Search className="mr-2 size-4 text-muted" />} />
-              </div>
+              <>
+                {/* In a narrow card the search collapses to an icon that opens the field. */}
+                <div className={cx("w-44 @max-md:w-40", !searchOpen && !query && "@max-md:hidden")}>
+                  <Input
+                    placeholder={t("common.search")}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onBlur={() => setSearchOpen(false)}
+                    autoFocus={searchOpen}
+                    className="h-9"
+                    aria-label={t("common.search")}
+                    right={<Search className="mr-2 size-4 text-muted" />}
+                  />
+                </div>
+                {!searchOpen && !query && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchOpen(true)}
+                    className="hidden size-9 items-center justify-center rounded-xl border border-line text-muted hover:text-fg @max-md:inline-flex"
+                    aria-label={t("common.search")}
+                    title={t("common.search")}
+                  >
+                    <Search className="size-4" />
+                  </button>
+                )}
+              </>
             }
           />
           <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-2">
             <SortSelect
+              collapse
               value={sort}
               onChange={setSort}
               options={ASSET_SORTS.map((v) => ({ value: v, label: t(`sort.${v}`) }))}

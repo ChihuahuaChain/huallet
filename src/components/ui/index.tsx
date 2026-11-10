@@ -212,6 +212,69 @@ export function Badge({ tone = "neutral", children, className }: { tone?: Tone; 
   return <span className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", tones[tone], className)}>{children}</span>;
 }
 
+/** An icon whose label appears on hover, or on tap/click (pinned until the next outside press).
+ *  The bubble is portalled with fixed coordinates so overflow-hidden parents can't clip it. Safe to
+ *  place inside a clickable row: its own clicks don't reach the row. */
+export function IconHint({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [pinned, setPinned] = useState(false);
+  const place = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setPos({ x: r.left + r.width / 2, y: r.top });
+  };
+  useEffect(() => {
+    if (!pinned) return;
+    const close = (e: Event) => {
+      if (e.type === "pointerdown" && ref.current?.contains(e.target as Node)) return;
+      setPinned(false);
+      setPos(null);
+    };
+    document.addEventListener("pointerdown", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [pinned]);
+  return (
+    <span
+      ref={ref}
+      role="img"
+      aria-label={label}
+      className={cx("inline-flex cursor-help", className)}
+      onPointerEnter={place}
+      onPointerLeave={() => !pinned && setPos(null)}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (pinned) {
+          setPinned(false);
+          setPos(null);
+        } else {
+          setPinned(true);
+          place();
+        }
+      }}
+    >
+      {children}
+      {pos &&
+        createPortal(
+          <span
+            role="tooltip"
+            style={{ left: pos.x, top: pos.y - 6 }}
+            className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-lg border border-line bg-surface px-2 py-1 text-xs font-medium text-warning shadow-card"
+          >
+            {label}
+          </span>,
+          document.body,
+        )}
+    </span>
+  );
+}
+
 export function Alert({ tone = "warning", title, children, icon }: { tone?: Exclude<Tone, "accent" | "neutral"> | "info"; title?: ReactNode; children?: ReactNode; icon?: ReactNode }) {
   const styles = {
     warning: "border-warning/30 bg-warning/8",
