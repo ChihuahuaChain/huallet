@@ -58,6 +58,12 @@ try {
   await popup.screenshot({ path: join(OUT, "03-popup.png") });
   log("popup view rendered");
 
+  await popup.evaluate(() => [...document.querySelectorAll('button[aria-label="Search"]')].find((x) => x.offsetParent).click());
+  await sleep(300);
+  if (!(await popup.evaluate(() => document.activeElement?.matches('input[aria-label="Search"]')))) throw new Error("Opening the asset search did not focus it");
+  await popup.evaluate(() => document.activeElement.blur());
+  log("asset search takes focus when opened");
+
   const pageErrors = [];
   popup.on("pageerror", (e) => pageErrors.push(`${popup.url()}: ${e.message}`));
   const routes = ["/", "/stake", "/stake/chihuahua-1", "/swap", "/send", "/receive", "/ibc", "/governance", "/chains", "/history",
@@ -177,6 +183,18 @@ try {
     const st = raw ? JSON.parse(raw) : { state: {}, version: 1 };
     st.state.selectedChainId = "cosmoshub-4";
     await chrome.storage.local.set({ "huallet:chains": JSON.stringify(st) });
+  });
+  // The shared test account holds whatever strangers leave in it: a fixed balance keeps the form usable.
+  await tab.setRequestInterception(true);
+  tab.on("request", (r) => {
+    if (r.method() === "GET" && /\/cosmos\/bank\/v1beta1\/(spendable_)?balances\/cosmos1/.test(r.url())) {
+      void r.respond({
+        status: 200,
+        contentType: "application/json",
+        headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ balances: [{ denom: "uatom", amount: "1000000" }], pagination: { next_key: null, total: "1" } }),
+      });
+    } else void r.continue();
   });
   await tab.bringToFront();
   await tab.goto(`chrome-extension://${extId}/popup.html#/send`);

@@ -1,5 +1,5 @@
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Coins, Eye, EyeOff, Gift, Lock, Search, Repeat, ShieldQuestion, Usb } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Amount, Fiat, MASK } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
@@ -74,6 +74,11 @@ export function Dashboard() {
   const staking = useStakingOverview(chains);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  // The field is always mounted (only hidden while collapsed), so autoFocus would not fire on open.
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus();
+  }, [searchOpen]);
   const [sort, setSort] = useSortPref("assets", ASSET_SORTS, "value");
 
   const geckoIds = useMemo(
@@ -231,11 +236,11 @@ export function Dashboard() {
                 {/* In a narrow card the search collapses to an icon that opens the field. */}
                 <div className={cx("w-44 @max-md:w-40", !searchOpen && !query && "@max-md:hidden")}>
                   <Input
+                    ref={searchRef}
                     placeholder={t("common.search")}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onBlur={() => setSearchOpen(false)}
-                    autoFocus={searchOpen}
                     className="h-9"
                     aria-label={t("common.search")}
                     right={<Search className="mr-2 size-4 text-muted" />}
