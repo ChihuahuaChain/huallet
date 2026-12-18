@@ -1,5 +1,5 @@
 import { encodeSecp256k1Pubkey, type AminoMsg, type StdSignDoc } from "@cosmjs/amino";
-import { fromUtf8, toBase64, toUtf8 } from "@cosmjs/encoding";
+import { fromBase64, fromUtf8, toBase64, toUtf8 } from "@cosmjs/encoding";
 import { encodePubkey, Registry, type AccountData, type EncodeObject, type GeneratedType, type OfflineSigner } from "@cosmjs/proto-signing";
 import {
   accountFromAny,
@@ -34,6 +34,7 @@ import {
   type SplitRouteSwapExactAmountInValue,
   type SwapExactAmountInValue,
 } from "../dex/msgOsmosis";
+import { isMlDsa65Account, ML_DSA_65_SIGNATURE_SIZE, mlDsa65PubkeyAny } from "../crypto/mldsa65";
 import { mixnetAction } from "../nym/mixnet";
 import { createAuthzAminoConverters } from "./authzAmino";
 import { createEpochingAminoConverters, epochingRegistryTypes, unwrapStakingMsg } from "./msgEpoching";
@@ -68,10 +69,17 @@ export const aminoTypes = new AminoTypes({
   },
 });
 
-function accountParser(any: Any): Account {
+const BASE_ACCOUNT_TYPE_URL = "/cosmos.auth.v1beta1.BaseAccount";
+
+export function accountParser(any: Any): Account {
   try {
     return accountFromAny(any);
   } catch (e) {
+    // A base account whose public key type cosmjs cannot decode, e.g. ML-DSA-65: the key is not needed here.
+    if (any.typeUrl === BASE_ACCOUNT_TYPE_URL) {
+      const base = BaseAccount.decode(any.value);
+      return { address: base.address, pubkey: null, accountNumber: base.accountNumber, sequence: Number(base.sequence) };
+    }
     const reader = new BinaryReader(any.value);
     while (reader.pos < reader.len) {
       const tag = reader.uint32();
@@ -156,10 +164,13 @@ export interface Simulation {
 export async function simulate(chain: ChainInfo, signer: OfflineSigner, msgs: EncodeObject[], memo: string): Promise<Simulation> {
   const { client, address } = await connect(chain, signer);
   try {
-    const withoutFee = await client.simulate(address, msgs, memo);
     const [account] = await signer.getAccounts();
+    // cosmjs can only describe a secp256k1 signer, so a post-quantum account is simulated here.
+    const withoutFee = isMlDsa65Account(account)
+      ? await simulateOverRest(chain, account, (await client.getSequence(address)).sequence, msgs, memo)
+      : await client.simulate(address, msgs, memo);
     const probeGas = Math.ceil(withoutFee * GAS_ADJUSTMENT) + FEE_DEDUCTION_GAS;
-    const gasUsed = await simulateWithFee(chain, account, (await client.getSequence(address)).sequence, msgs, memo, probeGas).catch(
+    const gasUsed = await simulateOverRest(chain, account, (await client.getSequence(address)).sequence, msgs, memo, probeGas).catch(
       () => withoutFee + FEE_DEDUCTION_GAS,
     );
     return { gasUsed, gasLimit: Math.ceil(gasUsed * GAS_ADJUSTMENT) };
@@ -168,23 +179,30 @@ export async function simulate(chain: ChainInfo, signer: OfflineSigner, msgs: En
   }
 }
 
-async function simulateWithFee(chain: ChainInfo, account: AccountData, sequence: number, msgs: EncodeObject[], memo: string, probeGas: number): Promise<number> {
-  const fee = computeFee(feeCurrencyOf(chain), "high", probeGas);
+/** The signer's public key as transactions carry it. */
+function signerPubkeyAny(account: AccountData): Any {
+  return isMlDsa65Account(account) ? mlDsa65PubkeyAny(account.pubkey) : encodePubkey(encodeSecp256k1Pubkey(account.pubkey));
+}
+
+/** Simulates over REST; with `probeGas`, a realistic fee for that much gas is attached. */
+async function simulateOverRest(chain: ChainInfo, account: AccountData, sequence: number, msgs: EncodeObject[], memo: string, probeGas?: number): Promise<number> {
+  const feeAmount = probeGas === undefined ? [] : [...computeFee(feeCurrencyOf(chain), "high", probeGas).amount];
   const bodyBytes = TxBody.encode(TxBody.fromPartial({ messages: msgs.map((m) => registry.encodeAsAny(m)), memo })).finish();
   const authInfoBytes = AuthInfo.encode(
     AuthInfo.fromPartial({
       signerInfos: [
         {
-          publicKey: encodePubkey(encodeSecp256k1Pubkey(account.pubkey)),
+          publicKey: signerPubkeyAny(account),
           modeInfo: { single: { mode: SignMode.SIGN_MODE_UNSPECIFIED } },
           sequence: BigInt(sequence),
         },
       ],
-      fee: { amount: [...fee.amount], gasLimit: 0n },
+      fee: { amount: feeAmount, gasLimit: 0n },
     }),
   ).finish();
-  // A 64-byte placeholder signature so the per-byte tx size cost matches the signed tx.
-  const txBytes = TxRaw.encode({ bodyBytes, authInfoBytes, signatures: [new Uint8Array(64)] }).finish();
+  // A placeholder signature of the real size, so the per-byte tx size cost matches the signed tx.
+  const signatureSize = isMlDsa65Account(account) ? ML_DSA_65_SIGNATURE_SIZE : 64;
+  const txBytes = TxRaw.encode({ bodyBytes, authInfoBytes, signatures: [new Uint8Array(signatureSize)] }).finish();
   const r = await restPost<{ gas_info?: { gas_used?: string } }>(chain, "/cosmos/tx/v1beta1/simulate", { tx_bytes: toBase64(txBytes) });
   const used = Number(r.gas_info?.gas_used);
   if (!Number.isSafeInteger(used) || used <= 0) throw new Error("Simulation returned no gas estimate");
@@ -208,11 +226,36 @@ export async function signAndBroadcast(
 ): Promise<BroadcastResult> {
   const { client, address } = await connect(chain, signer);
   try {
-    const res: DeliverTxResponse = await client.signAndBroadcast(address, msgs, fee, memo);
+    const [account] = await signer.getAccounts();
+    const res: DeliverTxResponse = isMlDsa65Account(account)
+      ? await client.broadcastTx(await signDirectTx(chain, signer, account, await client.getSequence(address), msgs, fee, memo))
+      : await client.signAndBroadcast(address, msgs, fee, memo);
     return { txHash: res.transactionHash, code: res.code, height: res.height, gasUsed: Number(res.gasUsed), rawLog: res.rawLog };
   } finally {
     client.disconnect();
   }
+}
+
+/** Builds and signs a SIGN_MODE_DIRECT transaction for a key type cosmjs has no encoder for. */
+async function signDirectTx(
+  chain: ChainInfo,
+  signer: OfflineSigner,
+  account: AccountData,
+  { accountNumber, sequence }: { accountNumber: number | bigint; sequence: number },
+  msgs: EncodeObject[],
+  fee: StdFee,
+  memo: string,
+): Promise<Uint8Array> {
+  if (!("signDirect" in signer)) throw new Error("This account can only sign direct transactions");
+  const bodyBytes = TxBody.encode(TxBody.fromPartial({ messages: msgs.map((m) => registry.encodeAsAny(m)), memo })).finish();
+  const authInfoBytes = AuthInfo.encode(
+    AuthInfo.fromPartial({
+      signerInfos: [{ publicKey: signerPubkeyAny(account), modeInfo: { single: { mode: SignMode.SIGN_MODE_DIRECT } }, sequence: BigInt(sequence) }],
+      fee: { amount: [...fee.amount], gasLimit: BigInt(fee.gas) },
+    }),
+  ).finish();
+  const { signed, signature } = await signer.signDirect(account.address, { bodyBytes, authInfoBytes, chainId: chain.chainId, accountNumber: BigInt(accountNumber) });
+  return TxRaw.encode({ bodyBytes: signed.bodyBytes, authInfoBytes: signed.authInfoBytes, signatures: [fromBase64(signature.signature)] }).finish();
 }
 
 export { feeCurrencyOf };
