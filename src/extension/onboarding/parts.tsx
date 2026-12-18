@@ -142,14 +142,15 @@ export function VerifyMnemonic({ mnemonic, onVerified, onBack, onSkip }: { mnemo
   );
 }
 
-/** `mnemonicOnly`: for account types that cannot be made from a bare private key. */
-export function ImportSecret({ onNext, onBack, mnemonicOnly }: { onNext: (k: Omit<NewKey, "name">) => void; onBack?: () => void; mnemonicOnly?: boolean }) {
+/** `postQuantum`: the phrase will back an ML-DSA-65 account, which takes no private key and must not share a path with a classic account. */
+export function ImportSecret({ onNext, onBack, postQuantum }: { onNext: (k: Omit<NewKey, "name">) => void; onBack?: () => void; postQuantum?: boolean }) {
   const t = useT();
   const [mode, setMode] = useState<"mnemonic" | "privateKey">("mnemonic");
   const [value, setValue] = useState("");
   const [advanced, setAdvanced] = useState(false);
   const [hdAccount, setHdAccount] = useState("0");
   const [hdIndex, setHdIndex] = useState("0");
+  const [ack, setAck] = useState(false);
 
   const valid = mode === "mnemonic" ? isValidMnemonic(value) : isValidPrivateKey(value);
   const wordCount = normalizeMnemonic(value).split(" ").filter(Boolean).length;
@@ -164,12 +165,12 @@ export function ImportSecret({ onNext, onBack, mnemonicOnly }: { onNext: (k: Omi
       className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid && hdValid) onNext({ type: mode, secret: value, hdAccount: mode === "mnemonic" ? acc : 0, hdIndex: mode === "mnemonic" ? idx : 0, backedUp: true });
+        if (valid && hdValid && (ack || !postQuantum)) onNext({ type: mode, secret: value, hdAccount: mode === "mnemonic" ? acc : 0, hdIndex: mode === "mnemonic" ? idx : 0, backedUp: true });
       }}
     >
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-xl font-semibold">{t("onboarding.import.title")}</h2>
-        {!mnemonicOnly && <Tabs
+        {!postQuantum && <Tabs
           value={mode}
           onChange={(m) => {
             setMode(m);
@@ -218,6 +219,17 @@ export function ImportSecret({ onNext, onBack, mnemonicOnly }: { onNext: (k: Omi
           )}
         </div>
       )}
+      {postQuantum && (
+        <>
+          <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />} title={t("pq.import.warnTitle")}>
+            {t("pq.import.warnBody")}
+          </Alert>
+          <label className="flex cursor-pointer items-start gap-3 text-sm">
+            <input type="checkbox" className="mt-0.5 size-4 accent-rust" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+            <span>{t("pq.import.ack")}</span>
+          </label>
+        </>
+      )}
       <Alert tone="info" icon={<KeyRound className="size-4 text-muted" />}>
         {t("onboarding.import.privacy")}
       </Alert>
@@ -227,7 +239,7 @@ export function ImportSecret({ onNext, onBack, mnemonicOnly }: { onNext: (k: Omi
             {t("common.back")}
           </Button>
         )}
-        <Button block type="submit" disabled={!valid || !hdValid}>
+        <Button block type="submit" disabled={!valid || !hdValid || (!!postQuantum && !ack)}>
           {t("common.continue")}
         </Button>
       </div>

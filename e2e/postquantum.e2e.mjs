@@ -1,6 +1,6 @@
 // Post-quantum account end to end, against a local Cosmos SDK >= 0.55 node:
 //   npm run build:ext && PQ_DEVNET_RPC=http://localhost:26657 PQ_DEVNET_REST=http://localhost:1317 node e2e/postquantum.e2e.mjs
-// The ML-DSA-65 account at m/44'/118'/0'/0/0 of the "abandon … about" phrase must hold some "stake".
+// The ML-DSA-65 account at m/44'/118'/0'/0/1 of the "abandon … about" phrase must hold some "stake".
 import puppeteer from "puppeteer-core";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ mkdirSync(OUT, { recursive: true });
 const RPC = process.env.PQ_DEVNET_RPC ?? "http://localhost:26657";
 const REST = process.env.PQ_DEVNET_REST ?? "http://localhost:1317";
 const ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-const PQ_ADDRESS = "cosmos1lvscj0p3939wz8es7z3n9n566ugpcan7yqkyyl";
+const PQ_ADDRESS = "cosmos162r3n9azcczk2w4kqujnfjswdfq30qxt5jmdc5"; // address index 1
 const CLASSIC_ADDRESS = "cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log("•", ...a);
@@ -96,14 +96,40 @@ try {
   await tab.screenshot({ path: join(OUT, "pq-1-intro.png") });
   const intro = await text();
   if (/Available on:.*(Cosmos Hub|Chihuahua|Osmosis)/.test(intro)) throw new Error("A chain without ML-DSA-65 is listed as available");
-  await click("Use a recovery phrase I already have");
-  await tab.type("textarea", ABANDON);
-  if ((await text()).includes("Private key")) throw new Error("Private key import offered for a post-quantum account");
-  await click("Continue");
-  await waitText("Name your account");
-  await tab.$eval("form input", (el) => el.select());
-  await tab.type("form input", "Quantum");
-  await tab.evaluate(() => document.querySelector("form button[type=submit]").click());
+  if (!intro.includes("Recommended: a phrase that was never used before")) throw new Error("A new phrase is not recommended");
+  const importPhrase = async (index) => {
+    await click("Use a recovery phrase I already have");
+    await tab.type("textarea", ABANDON);
+    const page = await text();
+    if (page.includes("Private key")) throw new Error("Private key import offered for a post-quantum account");
+    if (!page.includes("Only for a phrase and path never used by a classic account")) throw new Error("No warning about reusing a phrase");
+    if (index !== undefined) {
+      await click("Advanced");
+      await tab.$eval('input[aria-label="index"]', (el) => el.select());
+      await tab.type('input[aria-label="index"]', String(index));
+    }
+    if (!(await tab.$eval("form button[type=submit]", (b) => b.disabled))) throw new Error("Continue is enabled before the warning is acknowledged");
+    await tab.click("form input[type=checkbox]");
+    await click("Continue");
+    await waitText("Name your account");
+    await tab.$eval("form input", (el) => el.select());
+    await tab.type("form input", "Quantum");
+    await tab.evaluate(() => document.querySelector("form button[type=submit]").click());
+  };
+
+  // Same phrase and path as the classic account: its key would be the seed of this one.
+  await importPhrase();
+  await waitText('already used by the classic account "Classic"');
+  await tab.screenshot({ path: join(OUT, "pq-1b-refused.png") });
+  const keysAfterRefusal = (await tab.evaluate(() => chrome.runtime.sendMessage({ type: "status" }))).result.keys.length;
+  if (keysAfterRefusal !== 1) throw new Error("An account was added despite the refusal");
+  log("same phrase and path as a classic account: refused");
+
+  await open("/accounts/add");
+  await waitText("Post-quantum account");
+  await click("Post-quantum account");
+  await waitText("Available on: PQ Devnet");
+  await importPhrase(1);
   await waitText("Total balance");
   await sleep(5000);
   await tab.screenshot({ path: join(OUT, "pq-2-dashboard.png") });

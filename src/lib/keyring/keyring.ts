@@ -253,6 +253,29 @@ function toStored(k: NewKey): StoredKey {
   };
 }
 
+/**
+ * The ML-DSA-65 key at a path is generated from the secp256k1 private key at that same path. Once
+ * the classic account there has signed anything its public key is on-chain, and whoever can break
+ * the curve gets the private key, hence the post-quantum key too. So one phrase and path may back
+ * a classic account or a post-quantum one, never both.
+ */
+function seedConflict(keys: StoredKey[], candidate: StoredKey): StoredKey | undefined {
+  if (candidate.type !== "mnemonic") return undefined;
+  return keys.find(
+    (x) => x.type === "mnemonic" && x.secret === candidate.secret && x.hdAccount === candidate.hdAccount && x.hdIndex === candidate.hdIndex && x.algo !== candidate.algo,
+  );
+}
+
+function assertNoSeedConflict(keys: StoredKey[], candidate: StoredKey) {
+  const other = seedConflict(keys, candidate);
+  if (!other) return;
+  throw new PostQuantumKeyError(
+    candidate.algo
+      ? `This recovery phrase and path are already used by the classic account "${other.name}". A post-quantum account made from them would be only as safe as that one. Use a new recovery phrase, or another address index.`
+      : `This recovery phrase and path are already used by the post-quantum account "${other.name}". A classic account made from them would weaken it. Use another address index.`,
+  );
+}
+
 export class Keyring {
   private cache: UnlockedCache | null = null;
   private addressCache = new Map<string, Uint8Array>();
@@ -445,6 +468,7 @@ export class Keyring {
     const stored = toStored(k);
     const dup = c.keys.find((x) => sameAccount(x, stored));
     if (dup) throw new Error(`This account is already imported as "${dup.name}"`);
+    assertNoSeedConflict(c.keys, stored);
     c.keys.push(stored);
     await this.persist();
     return toMeta(stored);
@@ -469,6 +493,7 @@ export class Keyring {
         skipped++;
         continue;
       }
+      assertNoSeedConflict([...c.keys, ...added], stored);
       added.push(stored);
     }
     if (added.length) {

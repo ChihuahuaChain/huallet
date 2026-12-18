@@ -153,6 +153,7 @@ export function KeyFlow({
           <Alert tone="warning">{t("pq.intro.limits")}</Alert>
           <div className="grid gap-2">
             <Button block onClick={() => setStep("show")}>{t("pq.intro.create")}</Button>
+            <p className="text-center text-xs text-muted">{t("pq.intro.createHint")}</p>
             <Button block variant="secondary" onClick={() => setStep("import")}>{t("pq.intro.import")}</Button>
           </div>
           <button onClick={backToChoose} className="text-sm text-muted hover:text-fg">{t("common.back")}</button>
@@ -180,7 +181,7 @@ export function KeyFlow({
       )}
       {step === "import" && (
         <ImportSecret
-          mnemonicOnly={postQuantum}
+          postQuantum={postQuantum}
           onBack={backFromSecret}
           onNext={(k) => toFinish("import", k)}
         />

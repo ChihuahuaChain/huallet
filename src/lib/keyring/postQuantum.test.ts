@@ -47,13 +47,35 @@ describe("post-quantum accounts in the keyring", () => {
     expect(signature.pub_key.type).toBe("cometbft/PubKeyMlDsa65");
   });
 
-  it("keeps the classic and the post-quantum account of one phrase apart", async () => {
+  it("refuses to back a classic and a post-quantum account with one phrase and path", async () => {
+    await keyring.create("password-123", { name: "Classic", type: "mnemonic", secret: ABANDON });
+    await expect(keyring.addKey({ name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" })).rejects.toThrow(/already used by the classic account "Classic"/);
+    await expect(keyring.importKeys([{ name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" }])).rejects.toBeInstanceOf(PostQuantumKeyError);
+    expect(await keyring.listKeys()).toHaveLength(1);
+
+    // The other way round too: the classic account would expose the post-quantum key later.
+    const other = new Keyring(memoryKV(), memoryKV());
+    await other.create("password-123", { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+    await expect(other.addKey({ name: "Classic", type: "mnemonic", secret: ABANDON })).rejects.toThrow(/already used by the post-quantum account "PQ"/);
+    // Both in one batch are refused as well, and nothing is kept.
+    const third = new Keyring(memoryKV(), memoryKV());
+    await third.create("password-123", { name: "First", type: "privateKey", secret: "4f".repeat(32) });
+    await expect(
+      third.importKeys([
+        { name: "Classic", type: "mnemonic", secret: ABANDON },
+        { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" },
+      ]),
+    ).rejects.toBeInstanceOf(PostQuantumKeyError);
+    expect(await third.listKeys()).toHaveLength(1);
+  });
+
+  it("keeps a classic and a post-quantum account of one phrase apart on different paths", async () => {
     const classic = await keyring.create("password-123", { name: "Classic", type: "mnemonic", secret: ABANDON });
-    const pq = await keyring.addKey({ name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+    const pq = await keyring.addKey({ name: "PQ", type: "mnemonic", secret: ABANDON, hdIndex: 1, algo: "ml_dsa_65" });
     expect(classic.algo).toBeUndefined();
     expect(await keyring.getAddress(classic.id, pqHub)).toBe("cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4");
-    expect(await keyring.getAddress(pq.id, pqHub)).toBe(SIMD_ADDRESS);
-    await expect(keyring.addKey({ name: "Again", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" })).rejects.toThrow(/already imported/);
+    expect(await keyring.getAddress(pq.id, pqHub)).toBe("cosmos162r3n9azcczk2w4kqujnfjswdfq30qxt5jmdc5");
+    await expect(keyring.addKey({ name: "Again", type: "mnemonic", secret: ABANDON, hdIndex: 1, algo: "ml_dsa_65" })).rejects.toThrow(/already imported/);
     const exported = await keyring.exportKeys("password-123");
     expect(exported.map((e) => e.algo)).toEqual([undefined, "ml_dsa_65"]);
     const other = new Keyring(memoryKV(), memoryKV());
