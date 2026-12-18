@@ -33,6 +33,20 @@ describe("transfer payload", () => {
     expect(decodeKeys(encodeKeys(keys))).toEqual(keys);
   });
 
+  it("carries a post-quantum account, in a version older apps refuse", () => {
+    const pq: TransferKey[] = [...keys, { name: "PQ", type: "mnemonic", secret: generateMnemonic(24), hdAccount: 0, hdIndex: 2, backedUp: true, algo: "ml_dsa_65" }];
+    const bytes = encodeKeys(pq);
+    expect(bytes[0]).toBe(2);
+    expect(decodeKeys(bytes)).toEqual(pq);
+    // Without one, the payload stays readable by every released version.
+    expect(encodeKeys(keys)[0]).toBe(1);
+    // The flag is not valid in a version 1 payload, nor on an account without a phrase.
+    const forged = Uint8Array.from(encodeKeys(keys));
+    forged[3] |= 2;
+    expect(() => decodeKeys(forged)).toThrow();
+    expect(() => encodeKeys([{ ...keys[2], algo: "ml_dsa_65" }])).toThrow();
+  });
+
   it("stays compact: a 24-word phrase travels as 32 bytes", () => {
     const one = encodeKeys([keys[0]]);
     expect(one.length).toBeLessThan(2 + 4 + 1 + 4 + 1 + 32 + 1);

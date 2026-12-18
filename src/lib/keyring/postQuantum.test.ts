@@ -1,0 +1,79 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { BUILTIN_CHAINS } from "../chains/builtin";
+import type { ChainInfo } from "../chains/types";
+import { memoryKV } from "../kv";
+import { Keyring, keySupportsChain, ML_DSA_65_FEATURE, PostQuantumKeyError, previewAddress } from "./keyring";
+
+const ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+const hub = BUILTIN_CHAINS.find((c) => c.chainId === "cosmoshub-4")!;
+const pqHub: ChainInfo = { ...hub, features: [...(hub.features ?? []), ML_DSA_65_FEATURE] };
+const pqEvm: ChainInfo = { ...pqHub, chainId: "evm-1", features: [ML_DSA_65_FEATURE, "eth-key-sign"] };
+// simd v0.55.2: keys add --recover --key-type ml_dsa_65
+const SIMD_ADDRESS = "cosmos1lvscj0p3939wz8es7z3n9n566ugpcan7yqkyyl";
+
+describe("post-quantum accounts in the keyring", () => {
+  let keyring: Keyring;
+  beforeEach(() => {
+    keyring = new Keyring(memoryKV(), memoryKV());
+  });
+
+  it("derives the Cosmos SDK address on a chain that accepts ML-DSA-65", async () => {
+    const k = await keyring.create("password-123", { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+    expect(k.algo).toBe("ml_dsa_65");
+    expect(await keyring.getAddress(k.id, pqHub)).toBe(SIMD_ADDRESS);
+    const account = await keyring.getAccount(k.id, pqHub);
+    expect(account.algo).toBe("ml_dsa_65");
+    expect(account.pubkey).toHaveLength(1952);
+    expect(await previewAddress({ type: "mnemonic", secret: ABANDON, hdAccount: 0, hdIndex: 0, algo: "ml_dsa_65" }, "cosmos")).toBe(SIMD_ADDRESS);
+  });
+
+  it("never derives an address where the chain could not spend from it", async () => {
+    const k = await keyring.create("password-123", { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+    await expect(keyring.getAddress(k.id, hub)).rejects.toBeInstanceOf(PostQuantumKeyError);
+    await expect(keyring.getAccount(k.id, pqEvm)).rejects.toBeInstanceOf(PostQuantumKeyError);
+    // A supporting chain seen first must not leak its address to another chain of the same coin type.
+    expect(await keyring.getAddress(k.id, pqHub)).toBe(SIMD_ADDRESS);
+    await expect(keyring.getAddress(k.id, hub)).rejects.toBeInstanceOf(PostQuantumKeyError);
+    expect(keySupportsChain(k, pqHub)).toBe(true);
+    expect(keySupportsChain(k, hub)).toBe(false);
+    expect(keySupportsChain(k, pqEvm)).toBe(false);
+  });
+
+  it("signs direct only", async () => {
+    const k = await keyring.create("password-123", { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+    await expect(keyring.getAminoSigner(k.id, pqHub)).rejects.toBeInstanceOf(PostQuantumKeyError);
+    const signer = await keyring.getDirectSigner(k.id, pqHub);
+    const { signature } = await signer.signDirect(SIMD_ADDRESS, { bodyBytes: new Uint8Array(), authInfoBytes: new Uint8Array(), chainId: "x", accountNumber: 0n });
+    expect(signature.pub_key.type).toBe("cometbft/PubKeyMlDsa65");
+  });
+
+  it("keeps the classic and the post-quantum account of one phrase apart", async () => {
+    const classic = await keyring.create("password-123", { name: "Classic", type: "mnemonic", secret: ABANDON });
+    const pq = await keyring.addKey({ name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+    expect(classic.algo).toBeUndefined();
+    expect(await keyring.getAddress(classic.id, pqHub)).toBe("cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4");
+    expect(await keyring.getAddress(pq.id, pqHub)).toBe(SIMD_ADDRESS);
+    await expect(keyring.addKey({ name: "Again", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" })).rejects.toThrow(/already imported/);
+    const exported = await keyring.exportKeys("password-123");
+    expect(exported.map((e) => e.algo)).toEqual([undefined, "ml_dsa_65"]);
+    const other = new Keyring(memoryKV(), memoryKV());
+    await other.create("password-456", exported[0]);
+    expect((await other.importKeys(exported)).added.map((a) => a.algo)).toEqual(["ml_dsa_65"]);
+  });
+
+  it("survives a restart with its algorithm", async () => {
+    const local = memoryKV();
+    const first = new Keyring(local, memoryKV());
+    await first.create("password-123", { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+    const second = new Keyring(local, memoryKV());
+    await second.unlock("password-123");
+    const [k] = await second.listKeys();
+    expect(k.algo).toBe("ml_dsa_65");
+    expect(await second.getAddress(k.id, pqHub)).toBe(SIMD_ADDRESS);
+  });
+
+  it("needs a recovery phrase and a known algorithm", async () => {
+    await expect(keyring.create("password-123", { name: "x", type: "privateKey", secret: "4f".repeat(32), algo: "ml_dsa_65" })).rejects.toBeInstanceOf(PostQuantumKeyError);
+    await expect(keyring.create("password-123", { name: "x", type: "mnemonic", secret: ABANDON, algo: "falcon" as never })).rejects.toThrow(/Unknown key algorithm/);
+  });
+});

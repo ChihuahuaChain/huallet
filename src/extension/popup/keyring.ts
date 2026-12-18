@@ -1,4 +1,4 @@
-import type { KeyMeta, NewKey } from "@/lib/keyring/keyring";
+import type { ExportedKey, KeyMeta, NewKey } from "@/lib/keyring/keyring";
 import { biometric } from "@/lib/biometric";
 import { clearAllStorage } from "@/lib/kv";
 import { useKeyring } from "../state/keyringStore";
@@ -21,7 +21,7 @@ export const keyring = {
   markBackedUp: (id: string) => after(bg({ type: "markBackedUp", id })),
   removeKey: (id: string, password: string) => after(bg({ type: "removeKey", id, password })),
   revealSecret: (id: string, password: string) => bg<string>({ type: "revealSecret", id, password }),
-  exportKeys: (password: string) => bg<Required<NewKey>[]>({ type: "exportKeys", password }),
+  exportKeys: (password: string) => bg<ExportedKey[]>({ type: "exportKeys", password }),
   importKeys: (keys: NewKey[]) => after(bg<{ added: KeyMeta[]; skipped: number }>({ type: "importKeys", keys })),
   /** First run from a transfer: the wallet is created with the first account, the rest follow. */
   createWithKeys: async (password: string, keys: NewKey[]) => {

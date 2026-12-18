@@ -9,7 +9,8 @@ import {
   type AccountData,
   type OfflineDirectSigner,
 } from "@cosmjs/proto-signing";
-import { keyAlgoOf, type ChainInfo } from "../chains/types";
+import { keyAlgoOf, supportsFeature, type ChainInfo } from "../chains/types";
+import { DirectMlDsa65Wallet, ML_DSA_65_ALGO, mlDsa65KeypairFromMnemonic, mlDsa65RawAddress } from "../crypto/mldsa65";
 import {
   decrypt,
   decryptWithKey,
@@ -28,6 +29,12 @@ import type { KV } from "../kv";
 
 export type KeyType = "mnemonic" | "privateKey" | "ledger";
 
+/** Set on an account whose keys are not the chain's default: today only post-quantum ML-DSA-65. */
+export type KeyAlgorithm = typeof ML_DSA_65_ALGO;
+
+/** Chains that accept ML-DSA-65 account keys carry this feature (Cosmos SDK 0.55 and later). */
+export const ML_DSA_65_FEATURE = "ml-dsa-65";
+
 export interface KeyMeta {
   id: string;
   name: string;
@@ -36,6 +43,7 @@ export interface KeyMeta {
   hdIndex: number;
   createdAt: number;
   backedUp: boolean;
+  algo?: KeyAlgorithm;
 }
 
 interface StoredKey extends KeyMeta {
@@ -65,6 +73,7 @@ export interface NewKey {
   hdAccount?: number;
   hdIndex?: number;
   backedUp?: boolean;
+  algo?: KeyAlgorithm;
 }
 
 export interface KeyringStatus {
@@ -74,6 +83,9 @@ export interface KeyringStatus {
   /** Some account has no confirmed backup. Known while locked too, as of the last unlock or change. */
   backupPending: boolean;
 }
+
+/** An account with its secret, complete enough to recreate it elsewhere. */
+export type ExportedKey = Required<Omit<NewKey, "algo">> & Pick<NewKey, "algo">;
 
 const VAULT_KEY = "vault";
 const THROTTLE_KEY = "unlock-throttle";
@@ -92,6 +104,27 @@ export class LedgerKeyError extends Error {
     super(message);
     this.name = "LedgerKeyError";
   }
+}
+
+export class PostQuantumKeyError extends Error {
+  constructor(message = "This post-quantum account cannot be used here") {
+    super(message);
+    this.name = "PostQuantumKeyError";
+  }
+}
+
+/**
+ * A post-quantum account exists only on chains that verify ML-DSA-65 signatures. Anywhere else its
+ * address could receive funds that nothing can spend, so Huallet never derives it there.
+ */
+export function mlDsa65SupportsChain(chain: ChainInfo): boolean {
+  return keyAlgoOf(chain) === "secp256k1" && supportsFeature(chain, ML_DSA_65_FEATURE);
+}
+
+/** Whether an account can hold an address and sign on a chain. */
+export function keySupportsChain(key: Pick<KeyMeta, "type" | "algo">, chain: ChainInfo): boolean {
+  if (key.algo === ML_DSA_65_ALGO) return mlDsa65SupportsChain(chain);
+  return key.type !== "ledger" || ledgerSupportsChain(chain);
 }
 
 export const LEDGER_COIN_TYPE = 118;
@@ -163,7 +196,12 @@ export function hdPathFor(coinType: number, account: number, index: number): str
 }
 
 /** The address of an account that is not stored yet, for review before importing it. */
-export async function previewAddress(k: Required<Pick<NewKey, "type" | "secret" | "hdAccount" | "hdIndex">>, prefix = "chihuahua"): Promise<string> {
+export async function previewAddress(k: Required<Pick<NewKey, "type" | "secret" | "hdAccount" | "hdIndex">> & Pick<NewKey, "algo">, prefix = "chihuahua"): Promise<string> {
+  if (k.algo === ML_DSA_65_ALGO) {
+    if (k.type !== "mnemonic") throw new PostQuantumKeyError("A post-quantum account needs a recovery phrase");
+    const { publicKey } = await mlDsa65KeypairFromMnemonic(normalizeMnemonic(k.secret), hdPathFor(118, k.hdAccount, k.hdIndex));
+    return toBech32(prefix, mlDsa65RawAddress(publicKey));
+  }
   if (k.type === "ledger") return toBech32(prefix, rawSecp256k1PubkeyToRawAddress(fromHex(k.secret)));
   const wallet =
     k.type === "privateKey"
@@ -181,7 +219,13 @@ function toMeta(k: StoredKey): KeyMeta {
     hdIndex: k.hdIndex,
     createdAt: k.createdAt,
     backedUp: k.backedUp,
+    ...(k.algo ? { algo: k.algo } : {}),
   };
+}
+
+/** The same secret at the same path and key algorithm is the same account. */
+function sameAccount(a: StoredKey, b: StoredKey): boolean {
+  return a.type === b.type && a.secret === b.secret && a.hdAccount === b.hdAccount && a.hdIndex === b.hdIndex && a.algo === b.algo;
 }
 
 function toStored(k: NewKey): StoredKey {
@@ -190,6 +234,8 @@ function toStored(k: NewKey): StoredKey {
   if (k.type === "mnemonic" && !isValidMnemonic(secret)) throw new Error("Invalid recovery phrase");
   if (k.type === "privateKey" && !isValidPrivateKey(secret)) throw new Error("Invalid private key");
   if (k.type === "ledger" && !isValidCompressedPubkey(secret)) throw new Error("Invalid Ledger public key");
+  if (k.algo !== undefined && k.algo !== ML_DSA_65_ALGO) throw new Error("Unknown key algorithm");
+  if (k.algo && k.type !== "mnemonic") throw new PostQuantumKeyError("A post-quantum account needs a recovery phrase");
   const hdAccount = k.hdAccount ?? 0;
   const hdIndex = k.hdIndex ?? 0;
   if (!Number.isInteger(hdAccount) || hdAccount < 0 || hdAccount > 2 ** 31 - 1) throw new Error("Invalid account number");
@@ -203,6 +249,7 @@ function toStored(k: NewKey): StoredKey {
     hdIndex,
     createdAt: Date.now(),
     backedUp: k.type === "ledger" ? true : (k.backedUp ?? k.type === "privateKey"),
+    ...(k.algo ? { algo: k.algo } : {}),
   };
 }
 
@@ -396,9 +443,7 @@ export class Keyring {
   async addKey(k: NewKey): Promise<KeyMeta> {
     const c = await this.requireUnlocked();
     const stored = toStored(k);
-    const dup = c.keys.find(
-      (x) => x.type === stored.type && x.secret === stored.secret && x.hdAccount === stored.hdAccount && x.hdIndex === stored.hdIndex,
-    );
+    const dup = c.keys.find((x) => sameAccount(x, stored));
     if (dup) throw new Error(`This account is already imported as "${dup.name}"`);
     c.keys.push(stored);
     await this.persist();
@@ -406,10 +451,10 @@ export class Keyring {
   }
 
   /** Every account with its secret, for moving them to another device. Needs the password. */
-  async exportKeys(password: string): Promise<Required<NewKey>[]> {
+  async exportKeys(password: string): Promise<ExportedKey[]> {
     const c = await this.requireUnlocked();
     await this.requirePassword(password);
-    return c.keys.map((k) => ({ name: k.name, type: k.type, secret: k.secret, hdAccount: k.hdAccount, hdIndex: k.hdIndex, backedUp: k.backedUp }));
+    return c.keys.map((k) => ({ name: k.name, type: k.type, secret: k.secret, hdAccount: k.hdAccount, hdIndex: k.hdIndex, backedUp: k.backedUp, ...(k.algo ? { algo: k.algo } : {}) }));
   }
 
   /** Adds several accounts at once; ones already present are skipped, not errors. */
@@ -419,9 +464,7 @@ export class Keyring {
     let skipped = 0;
     for (const k of keys) {
       const stored = toStored(k);
-      const dup = [...c.keys, ...added].some(
-        (x) => x.type === stored.type && x.secret === stored.secret && x.hdAccount === stored.hdAccount && x.hdIndex === stored.hdIndex,
-      );
+      const dup = [...c.keys, ...added].some((x) => sameAccount(x, stored));
       if (dup) {
         skipped++;
         continue;
@@ -496,7 +539,20 @@ export class Keyring {
     return k;
   }
 
-  getDirectSigner(keyId: string, chain: ChainInfo): Promise<OfflineDirectSigner> {
+  /** Checked on every use, ahead of any cache: whether a chain qualifies can change between calls. */
+  private async assertUsableOn(keyId: string, chain: ChainInfo): Promise<void> {
+    const k = await this.stored(keyId);
+    if (k.algo === ML_DSA_65_ALGO && !mlDsa65SupportsChain(chain)) {
+      throw new PostQuantumKeyError(`${chain.chainName} does not accept post-quantum accounts`);
+    }
+  }
+
+  async getDirectSigner(keyId: string, chain: ChainInfo): Promise<OfflineDirectSigner> {
+    await this.assertUsableOn(keyId, chain);
+    return this.cachedDirectSigner(keyId, chain);
+  }
+
+  private cachedDirectSigner(keyId: string, chain: ChainInfo): Promise<OfflineDirectSigner> {
     const cacheKey = `${keyId}|${chain.chainId}|${chain.bip44.coinType}|${chain.bech32Config.bech32PrefixAccAddr}`;
     let p = this.directCache.get(cacheKey);
     if (!p) {
@@ -504,6 +560,9 @@ export class Keyring {
         const k = await this.stored(keyId);
         if (k.type === "ledger") throw new LedgerKeyError();
         const prefix = chain.bech32Config.bech32PrefixAccAddr;
+        if (k.algo === ML_DSA_65_ALGO) {
+          return DirectMlDsa65Wallet.fromMnemonic(k.secret, { prefix, hdPath: hdPathFor(chain.bip44.coinType, k.hdAccount, k.hdIndex) });
+        }
         const eth = keyAlgoOf(chain) === "ethsecp256k1";
         if (k.type === "privateKey") {
           const pk = fromHex(k.secret);
@@ -528,6 +587,7 @@ export class Keyring {
       p = (async () => {
         const k = await this.stored(keyId);
         if (k.type === "ledger") throw new LedgerKeyError();
+        if (k.algo === ML_DSA_65_ALGO) throw new PostQuantumKeyError("Post-quantum accounts sign direct transactions only");
         const prefix = chain.bech32Config.bech32PrefixAccAddr;
         if (k.type === "privateKey") return Secp256k1Wallet.fromKey(fromHex(k.secret), prefix);
         return Secp256k1HdWallet.fromMnemonic(k.secret, {
@@ -561,7 +621,9 @@ export class Keyring {
 
   async getAddress(keyId: string, chain: ChainInfo): Promise<string> {
     const cacheKey = `${keyId}|${chain.bip44.coinType}|${keyAlgoOf(chain)}`;
-    if ((await this.stored(keyId)).type === "ledger") return (await this.getAccount(keyId, chain)).address;
+    const k = await this.stored(keyId);
+    // Never from the cache: support is decided per chain, not per coin type.
+    if (k.type === "ledger" || k.algo === ML_DSA_65_ALGO) return (await this.getAccount(keyId, chain)).address;
     let data = this.addressCache.get(cacheKey);
     if (!data) {
       data = fromBech32((await this.getAccount(keyId, chain)).address).data;

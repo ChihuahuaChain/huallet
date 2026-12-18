@@ -8,7 +8,7 @@
 //
 // Envelope:  version(1) | salt(16) | iv(12) | AES-256-GCM(payload)
 //            key = PBKDF2-SHA256(code, salt, TRANSFER_KDF_ITERATIONS)
-// Payload:   version(1) | count(1) | key*
+// Payload:   version(1) | count(1) | key*      (version 2: flags bit 1 marks an ML-DSA-65 account)
 // Key:       type(1) | flags(1) | hdAccount(varint) | hdIndex(varint)
 //            | nameLen(1) | name(utf8) | secretLen(1) | secret
 // Frame:     HX1:<session>:<index>:<total>:<base32 chunk>   (1-based index)
@@ -18,11 +18,17 @@
 
 import { Bip39, EnglishMnemonic } from "@cosmjs/crypto";
 import { fromHex, toHex } from "@cosmjs/encoding";
-import type { KeyType, NewKey } from "../keyring/keyring";
+import { ML_DSA_65_ALGO } from "../crypto/mldsa65";
+import type { KeyAlgorithm, KeyType, NewKey } from "../keyring/keyring";
 
 export const TRANSFER_KDF_ITERATIONS = 600_000;
 const ENVELOPE_VERSION = 1;
 const PAYLOAD_VERSION = 1;
+/** Version 2 adds the key-algorithm flag. It is used only when needed, so an older Huallet still
+ *  reads every transfer it can represent and refuses the rest instead of importing them wrongly. */
+const PAYLOAD_VERSION_ALGO = 2;
+const FLAG_BACKED_UP = 1;
+const FLAG_ML_DSA_65 = 2;
 const FRAME_PREFIX = "HX1";
 /** Base32 characters per frame (~250 bytes): dense enough to be quick, sparse enough to read off a screen. */
 const FRAME_CHARS = 400;
@@ -37,6 +43,7 @@ export interface TransferKey {
   hdAccount: number;
   hdIndex: number;
   backedUp: boolean;
+  algo?: KeyAlgorithm;
 }
 
 export class WrongTransferCodeError extends Error {
@@ -148,11 +155,12 @@ function secretString(type: KeyType, bytes: Uint8Array): string {
 
 export function encodeKeys(keys: TransferKey[]): Uint8Array {
   if (keys.length === 0 || keys.length > 255) throw new Error("Between 1 and 255 accounts can be transferred at once");
-  const out: number[] = [PAYLOAD_VERSION, keys.length];
+  const out: number[] = [keys.some((k) => k.algo) ? PAYLOAD_VERSION_ALGO : PAYLOAD_VERSION, keys.length];
   for (const k of keys) {
     const type = TYPES.indexOf(k.type);
     if (type < 0) throw new Error(`Unknown account type: ${k.type}`);
-    out.push(type, k.backedUp ? 1 : 0);
+    if (k.algo !== undefined && (k.algo !== ML_DSA_65_ALGO || k.type !== "mnemonic")) throw new Error("Unknown key algorithm");
+    out.push(type, (k.backedUp ? FLAG_BACKED_UP : 0) | (k.algo ? FLAG_ML_DSA_65 : 0));
     writeVarint(out, k.hdAccount);
     writeVarint(out, k.hdIndex);
     const name = new TextEncoder().encode(k.name.slice(0, 40)).slice(0, 255);
@@ -187,7 +195,8 @@ export function decodeKeys(bytes: Uint8Array): TransferKey[] {
     return s;
   };
 
-  if (byte() !== PAYLOAD_VERSION) throw new InvalidTransferError("This transfer comes from a newer Huallet. Update the app and try again.");
+  const version = byte();
+  if (version !== PAYLOAD_VERSION && version !== PAYLOAD_VERSION_ALGO) throw new InvalidTransferError("This transfer comes from a newer Huallet. Update the app and try again.");
   const count = byte();
   const keys: TransferKey[] = [];
   for (let i = 0; i < count; i++) {
@@ -198,7 +207,11 @@ export function decodeKeys(bytes: Uint8Array): TransferKey[] {
     const hdIndex = varint();
     const name = new TextDecoder().decode(take(byte()));
     const secret = secretString(type, take(byte()));
-    keys.push({ name, type, secret, hdAccount, hdIndex, backedUp: (flags & 1) === 1 });
+    const known = version === PAYLOAD_VERSION_ALGO ? FLAG_BACKED_UP | FLAG_ML_DSA_65 : FLAG_BACKED_UP;
+    if (flags & ~known) throw new InvalidTransferError();
+    const pq = (flags & FLAG_ML_DSA_65) !== 0;
+    if (pq && type !== "mnemonic") throw new InvalidTransferError();
+    keys.push({ name, type, secret, hdAccount, hdIndex, backedUp: (flags & FLAG_BACKED_UP) !== 0, ...(pq ? { algo: ML_DSA_65_ALGO } : {}) });
   }
   if (p !== bytes.length) throw new InvalidTransferError();
   return keys;
@@ -341,5 +354,5 @@ export async function createTransfer(keys: TransferKey[]): Promise<{ code: strin
 
 /** NewKey list for the keyring, from what came over. */
 export function toNewKeys(keys: TransferKey[]): NewKey[] {
-  return keys.map((k) => ({ name: k.name, type: k.type, secret: k.secret, hdAccount: k.hdAccount, hdIndex: k.hdIndex, backedUp: k.backedUp }));
+  return keys.map((k) => ({ name: k.name, type: k.type, secret: k.secret, hdAccount: k.hdAccount, hdIndex: k.hdIndex, backedUp: k.backedUp, ...(k.algo ? { algo: k.algo } : {}) }));
 }
