@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { appStateStorage, rehydrateOnStorageChange } from "@/lib/kv";
@@ -121,7 +122,8 @@ export function useAllChains(): ChainInfo[] {
 export function useEnabledChains(): ChainInfo[] {
   const custom = useChainsStore((s) => s.customChains);
   const enabled = useChainsStore((s) => s.enabledChainIds);
-  return allChains(custom).filter((c) => enabled.includes(c.chainId));
+  // Stable while the stored lists are, so it can be an effect dependency.
+  return useMemo(() => allChains(custom).filter((c) => enabled.includes(c.chainId)), [custom, enabled]);
 }
 
 export function useSelectedChain(): ChainInfo {

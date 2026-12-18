@@ -115,7 +115,8 @@ export function validateChainInfo(input: unknown): ChainInfo {
     currencies,
     feeCurrencies,
     stakeCurrency,
-    features: Array.isArray(x.features) ? x.features.filter((f) => typeof f === "string").slice(0, 32) : [],
+    // Post-quantum support is detected from the chain, never taken from a description of it.
+    features: Array.isArray(x.features) ? x.features.filter((f) => typeof f === "string" && f !== "ml-dsa-65").slice(0, 32) : [],
     chainSymbolImageUrl: x.chainSymbolImageUrl ?? undefined,
     registryName: typeof x.registryName === "string" && /^[a-z0-9_-]+$/.test(x.registryName) ? x.registryName : undefined,
     txExplorer: template(x.txExplorer, "${txHash}"),

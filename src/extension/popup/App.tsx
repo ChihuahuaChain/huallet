@@ -26,8 +26,10 @@ import { TokensSettings } from "@/pages/settings/Tokens";
 import { StakeChain } from "@/pages/StakeChain";
 import { NymStake } from "@/pages/NymStake";
 import { StakeOverview } from "@/pages/StakeOverview";
+import { useEnabledChains } from "@/state/chains";
 import { useWallet } from "@/state/wallet";
 import { AddAccount } from "../onboarding/AddAccount";
+import { keyring } from "./keyring";
 import { Backup } from "../onboarding/Backup";
 import { Onboarding } from "../onboarding/Onboarding";
 import { AccountsSettings } from "../settings/Accounts";
@@ -108,10 +110,23 @@ function Gate() {
     void refresh();
   }, [refresh]);
 
+  const enabledChains = useEnabledChains();
   useEffect(() => {
     if (status === "unlocked" && key) useWallet.getState().useBackend(localBackend(key), key.name, key.type === "ledger");
     if (status === "locked") qc.clear();
-  }, [status, key, qc]);
+    if (status !== "unlocked" || !key?.algo) return;
+    // A post-quantum account lives only on chains that accept it: ask which of the enabled ones do.
+    let stale = false;
+    void keyring.mlDsa65Chains(enabledChains).then(
+      (ids) => {
+        if (!stale) useWallet.getState().useBackend(localBackend(key, new Set(ids)), key.name, false);
+      },
+      () => {},
+    );
+    return () => {
+      stale = true;
+    };
+  }, [status, key, qc, enabledChains]);
 
   if (status === "loading") return <Splash />;
   if (status === "no-vault") return isPopupView() ? <OpenInTab /> : <Onboarding />;

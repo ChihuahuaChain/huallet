@@ -55,6 +55,7 @@ export type UiRequest =
   | { type: "verifyPassword"; password: string }
   | { type: "reset"; password: string }
   | { type: "selectKey"; id: string }
+  | { type: "mlDsa65Chains"; chains: ChainInfo[] }
   | { type: "getAccount"; keyId: string; chain: ChainInfo }
   | { type: "signDirect"; keyId: string; chain: ChainInfo; signerAddress: string; signDoc: SerializedSignDoc }
   | { type: "getApproval"; id: string }

@@ -1,14 +1,16 @@
-import { Download, MonitorSmartphone, Sparkles, Usb } from "lucide-react";
-import { useState } from "react";
-import { Card } from "@/components/ui";
+import { Download, MonitorSmartphone, ShieldPlus, Sparkles, Usb } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Alert, Button, Card } from "@/components/ui";
 import { useT } from "@/i18n";
+import { keyring } from "@/extension/popup/keyring";
 import type { NewKey } from "@/lib/keyring/keyring";
+import { useEnabledChains } from "@/state/chains";
 import { canScanQr } from "@/lib/native";
 import { ImportTransfer } from "./ImportTransfer";
 import { LedgerConnect } from "./LedgerConnect";
 import { ImportSecret, NameAndPassword, ShowMnemonic, VerifyMnemonic } from "./parts";
 
-type Step = "choose" | "show" | "verify" | "import" | "ledger" | "finish" | "transfer" | "transferPassword";
+type Step = "choose" | "postQuantum" | "show" | "verify" | "import" | "ledger" | "finish" | "transfer" | "transferPassword";
 
 export function KeyFlow({
   withPassword,
@@ -31,16 +33,37 @@ export function KeyFlow({
   const [transferred, setTransferred] = useState<NewKey[] | null>(null);
   const [finishOrigin, setFinishOrigin] = useState<"verify" | "import" | "ledger">("import");
   const canTransfer = !!onCompleteMany && canScanQr();
+  // A post-quantum account is offered only once an enabled chain is found to accept it.
+  const enabledChains = useEnabledChains();
+  const [pqChains, setPqChains] = useState<string[]>([]);
+  const [postQuantum, setPostQuantum] = useState(false);
+  useEffect(() => {
+    let stale = false;
+    void keyring.mlDsa65Chains(enabledChains).then(
+      (ids) => {
+        if (!stale) setPqChains(enabledChains.filter((c) => ids.includes(c.chainId)).map((c) => c.chainName));
+      },
+      () => {},
+    );
+    return () => {
+      stale = true;
+    };
+  }, [enabledChains]);
 
   const backToChoose = () => {
     setMnemonic("");
     setPending(null);
     setTransferred(null);
+    setPostQuantum(false);
     setStep("choose");
+  };
+  const backFromSecret = () => {
+    setMnemonic("");
+    setStep(postQuantum ? "postQuantum" : "choose");
   };
   const toFinish = (origin: typeof finishOrigin, key: Omit<NewKey, "name">) => {
     setFinishOrigin(origin);
-    setPending(key);
+    setPending(postQuantum ? { ...key, algo: "ml_dsa_65" } : key);
     setStep("finish");
   };
 
@@ -90,6 +113,25 @@ export function KeyFlow({
             </div>
           </Card>
         </button>
+        {pqChains.length > 0 && (
+          <button
+            onClick={() => {
+              setPostQuantum(true);
+              setStep("postQuantum");
+            }}
+            className="group text-left sm:col-span-2"
+          >
+            <Card className="flex h-full items-center gap-4 p-5 transition-colors group-hover:border-rust">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-huahua-300 text-ink">
+                <ShieldPlus className="size-5" />
+              </div>
+              <div>
+                <div className="font-display text-lg font-semibold">{t("pq.choose")}</div>
+                <p className="mt-0.5 text-sm text-muted">{t("pq.chooseBody")}</p>
+              </div>
+            </Card>
+          </button>
+        )}
         {onCancel && (
           <button onClick={onCancel} className="text-sm text-muted hover:text-fg sm:col-span-2">
             {t("common.cancel")}
@@ -101,9 +143,24 @@ export function KeyFlow({
 
   return (
     <Card className="p-5 sm:p-7">
+      {step === "postQuantum" && (
+        <div className="space-y-5">
+          <h2 className="text-xl font-semibold">{t("pq.choose")}</h2>
+          <p className="text-sm text-muted">{t("pq.intro.body")}</p>
+          <Alert tone="info" title={t("pq.intro.chains", { chains: pqChains.join(", ") })}>
+            {t("pq.intro.elsewhere")}
+          </Alert>
+          <Alert tone="warning">{t("pq.intro.limits")}</Alert>
+          <div className="grid gap-2">
+            <Button block onClick={() => setStep("show")}>{t("pq.intro.create")}</Button>
+            <Button block variant="secondary" onClick={() => setStep("import")}>{t("pq.intro.import")}</Button>
+          </div>
+          <button onClick={backToChoose} className="text-sm text-muted hover:text-fg">{t("common.back")}</button>
+        </div>
+      )}
       {step === "show" && (
         <ShowMnemonic
-          onBack={backToChoose}
+          onBack={backFromSecret}
           onNext={(m) => {
             setMnemonic(m);
             setStep("verify");
@@ -123,7 +180,8 @@ export function KeyFlow({
       )}
       {step === "import" && (
         <ImportSecret
-          onBack={backToChoose}
+          mnemonicOnly={postQuantum}
+          onBack={backFromSecret}
           onNext={(k) => toFinish("import", k)}
         />
       )}

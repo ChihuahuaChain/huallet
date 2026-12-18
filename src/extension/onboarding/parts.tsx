@@ -142,7 +142,8 @@ export function VerifyMnemonic({ mnemonic, onVerified, onBack, onSkip }: { mnemo
   );
 }
 
-export function ImportSecret({ onNext, onBack }: { onNext: (k: Omit<NewKey, "name">) => void; onBack?: () => void }) {
+/** `mnemonicOnly`: for account types that cannot be made from a bare private key. */
+export function ImportSecret({ onNext, onBack, mnemonicOnly }: { onNext: (k: Omit<NewKey, "name">) => void; onBack?: () => void; mnemonicOnly?: boolean }) {
   const t = useT();
   const [mode, setMode] = useState<"mnemonic" | "privateKey">("mnemonic");
   const [value, setValue] = useState("");
@@ -168,7 +169,7 @@ export function ImportSecret({ onNext, onBack }: { onNext: (k: Omit<NewKey, "nam
     >
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-xl font-semibold">{t("onboarding.import.title")}</h2>
-        <Tabs
+        {!mnemonicOnly && <Tabs
           value={mode}
           onChange={(m) => {
             setMode(m);
@@ -178,7 +179,7 @@ export function ImportSecret({ onNext, onBack }: { onNext: (k: Omit<NewKey, "nam
             { value: "mnemonic", label: t("onboarding.import.mnemonic") },
             { value: "privateKey", label: t("onboarding.import.privateKey") },
           ]}
-        />
+        />}
       </div>
       <Field
         label={mode === "mnemonic" ? t("onboarding.import.mnemonicLabel") : t("onboarding.import.privateKeyLabel")}

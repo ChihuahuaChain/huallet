@@ -191,7 +191,17 @@ export function ChainSwitcher() {
 function UnsupportedChainBanner() {
   const t = useT();
   const chain = useSelectedChain();
+  const postQuantum = useWallet((s) => !!s.backend?.postQuantum);
   if (useChainSupported(chain)) return null;
+  if (postQuantum) {
+    return (
+      <div className="mb-4">
+        <Alert tone="warning" title={t("pq.unsupportedChainTitle", { chain: chain.chainName })}>
+          {t("pq.unsupportedChain")}
+        </Alert>
+      </div>
+    );
+  }
   return (
     <div className="mb-4">
       <Alert tone="warning" icon={<Usb className="size-4" />} title={t("ledger.unsupportedChainTitle", { chain: chain.chainName })}>

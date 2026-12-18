@@ -1,6 +1,7 @@
 import type { AminoSignResponse, OfflineAminoSigner, StdSignDoc } from "@cosmjs/amino";
 import type { AccountData, DirectSignResponse, OfflineDirectSigner } from "@cosmjs/proto-signing";
 import type { SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx";
+import { withMlDsa65 } from "@/lib/chains/postQuantum";
 import type { ChainInfo } from "@/lib/chains/types";
 import { keySupportsChain, type KeyMeta } from "@/lib/keyring/keyring";
 import type { WalletBackend } from "@/state/wallet";
@@ -63,16 +64,18 @@ class PageLedgerSigner implements OfflineAminoSigner {
   }
 }
 
-export function localBackend(key: KeyMeta): WalletBackend {
+/** `mlDsa65ChainIds`: for a post-quantum account, the chains found to accept it (none until known). */
+export function localBackend(key: KeyMeta, mlDsa65ChainIds: ReadonlySet<string> = new Set()): WalletBackend {
   const keyId = key.id;
   const ledger = key.type === "ledger";
   return {
     id: `local:${keyId}`,
     label: ledger ? "Ledger" : "Huallet",
     hardware: ledger,
+    postQuantum: !!key.algo,
     getAddress: async (chain) => (await bg<SerializedAccount>({ type: "getAccount", keyId, chain })).address,
     getSigner: async (chain) => (ledger ? new PageLedgerSigner(key, chain) : new BackgroundSigner(keyId, chain)),
-    supportsChain: (chain) => keySupportsChain(key, chain),
+    supportsChain: (chain) => keySupportsChain(key, key.algo ? withMlDsa65(chain, mlDsa65ChainIds.has(chain.chainId)) : chain),
     showAddress: ledger
       ? (chain) => showAddressOnLedger(key.hdAccount, key.hdIndex, chain.bech32Config.bech32PrefixAccAddr, { allowChooser: extView() !== "popup" })
       : undefined,

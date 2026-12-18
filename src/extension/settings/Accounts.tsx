@@ -37,6 +37,7 @@ export function AccountsSettings() {
               <div className="min-w-0 flex-1 basis-40">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
                   {k.name}
+                  {k.algo && <Badge className="whitespace-nowrap">{t("pq.badge")}</Badge>}
                   {!k.backedUp && <Badge tone="warning" className="whitespace-nowrap"><ShieldAlert className="size-3" />{t("backup.notBackedUp")}</Badge>}
                 </div>
                 <div className="text-xs text-muted">

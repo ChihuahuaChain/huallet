@@ -1,5 +1,6 @@
 import type { ExportedKey, KeyMeta, NewKey } from "@/lib/keyring/keyring";
 import { biometric } from "@/lib/biometric";
+import type { ChainInfo } from "@/lib/chains/types";
 import { clearAllStorage } from "@/lib/kv";
 import { useKeyring } from "../state/keyringStore";
 import { bg } from "./background";
@@ -21,6 +22,8 @@ export const keyring = {
   markBackedUp: (id: string) => after(bg({ type: "markBackedUp", id })),
   removeKey: (id: string, password: string) => after(bg({ type: "removeKey", id, password })),
   revealSecret: (id: string, password: string) => bg<string>({ type: "revealSecret", id, password }),
+  /** Ids of the given chains that accept post-quantum (ML-DSA-65) accounts. */
+  mlDsa65Chains: (chains: ChainInfo[]) => bg<string[]>({ type: "mlDsa65Chains", chains }),
   exportKeys: (password: string) => bg<ExportedKey[]>({ type: "exportKeys", password }),
   importKeys: (keys: NewKey[]) => after(bg<{ added: KeyMeta[]; skipped: number }>({ type: "importKeys", keys })),
   /** First run from a transfer: the wallet is created with the first account, the rest follow. */

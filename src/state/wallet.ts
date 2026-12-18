@@ -8,6 +8,8 @@ export interface WalletBackend {
   id: string;
   label: string;
   hardware?: boolean;
+  /** An ML-DSA-65 account: it exists only on chains that accept such keys. */
+  postQuantum?: boolean;
   getAddress(chain: ChainInfo): Promise<string>;
   getSigner(chain: ChainInfo): Promise<OfflineSigner>;
   /** False when the account can't hold an address on `chain` (e.g. a Ledger key on an Ethermint chain). Absent means every chain. */

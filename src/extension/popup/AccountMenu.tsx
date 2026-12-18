@@ -1,4 +1,4 @@
-import { ChevronDown, ExternalLink, Maximize2, Plus, ShieldAlert, Usb, UserCog } from "lucide-react";
+import { ChevronDown, ExternalLink, Maximize2, Plus, ShieldAlert, ShieldPlus, Usb, UserCog } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { AddressAvatar } from "@/components/AddressAvatar";
 import { Popover } from "@/components/layout/AppShell";
@@ -61,6 +61,7 @@ export function AccountMenu() {
                   <AddressAvatar seed={k.name} size={28} />
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold">{k.name}</span>
                   {k.type === "ledger" && <Usb className="size-4 text-muted" aria-label="Ledger" />}
+                  {k.algo && <ShieldPlus className="size-4 text-muted" aria-label={t("pq.badge")} />}
                   {!k.backedUp && <ShieldAlert className="size-4 text-warning" />}
                 </button>
               ))}

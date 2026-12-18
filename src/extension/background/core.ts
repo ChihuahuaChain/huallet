@@ -4,6 +4,7 @@ import type { EncodeObject } from "@cosmjs/proto-signing";
 import { AuthInfo, SignDoc, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { BUILTIN_CHAINS, BUILTIN_CHAIN_IDS } from "@/lib/chains/builtin";
 import type { ChainInfo } from "@/lib/chains/types";
+import { createMlDsa65Support } from "@/lib/chains/postQuantum";
 import { validateChainInfo, withoutSiteClaims } from "@/lib/chains/validate";
 import { isFaithfulSignDoc } from "@/lib/cosmos/canonical";
 import { aminoSignExtras, directSignExtras, msgsToJson, registry, summarize, summarizeAmino } from "@/lib/cosmos/tx";
@@ -42,6 +43,8 @@ export interface Platform {
   /** Set where approvals share one screen, so a new request can't replace the one under review. */
   singleApprovalScreen?: boolean;
 }
+
+const POST_QUANTUM_DIRECT_ONLY = "Post-quantum accounts can only sign direct transactions. The dApp should use getOfflineSigner().";
 
 /** Requests an origin may have waiting at once, and the pause after one is turned down. */
 const MAX_PENDING_PER_ORIGIN = 8;
@@ -139,6 +142,17 @@ export function createWalletCore(platform: Platform) {
   async function mayReceiveKeystoreEvents(origin: string): Promise<boolean> {
     if (resetNotice && Date.now() < resetNotice.until && resetNotice.origins.has(origin)) return true;
     return !!(await getPermissions())[origin]?.length;
+  }
+
+  const mlDsa65 = createMlDsa65Support(local);
+
+  /** The chain as `key` may use it: a post-quantum account needs to know whether the chain accepts it. */
+  async function chainFor(key: Pick<KeyMeta, "algo"> | undefined, chain: ChainInfo): Promise<ChainInfo> {
+    return key?.algo ? mlDsa65.resolve(chain) : chain;
+  }
+
+  async function chainForKeyId(keyId: string, chain: ChainInfo): Promise<ChainInfo> {
+    return chainFor((await keyring.listKeys()).find((k) => k.id === keyId), chain);
   }
 
   async function selectedKey(): Promise<KeyMeta> {
@@ -363,7 +377,7 @@ export function createWalletCore(platform: Platform) {
 
   async function serializedKey(chain: ChainInfo): Promise<SerializedKey> {
     const key = await selectedKey();
-    const account = await keyring.getAccount(key.id, chain);
+    const account = await keyring.getAccount(key.id, await chainFor(key, chain));
     return {
       name: key.name,
       algo: account.algo,
@@ -424,7 +438,7 @@ export function createWalletCore(platform: Platform) {
 
   async function checkSigner(chain: ChainInfo, signer: string) {
     const key = await selectedKey();
-    const address = await keyring.getAddress(key.id, chain);
+    const address = await keyring.getAddress(key.id, await chainFor(key, chain));
     if (address !== signer) throw new Error("Signer address does not match the active Huallet account");
     return key;
   }
@@ -480,7 +494,7 @@ export function createWalletCore(platform: Platform) {
         await requestApproval({ type: "sign", origin, chainId, signer, mode: "direct", ...directApproval(chain, doc) }, requester);
         await assertStillGranted(origin, chainId);
         await touch();
-        const wallet = await keyring.getDirectSigner(key.id, chain);
+        const wallet = await keyring.getDirectSigner(key.id, await chainFor(key, chain));
         const signDoc = SignDoc.fromPartial({
           bodyBytes: b64decode(doc.bodyBytes),
           authInfoBytes: b64decode(doc.authInfoBytes),
@@ -503,6 +517,7 @@ export function createWalletCore(platform: Platform) {
         const chain = await requirePermission(origin, chainId, requester);
         if (doc.chain_id !== chainId) throw new Error("Sign doc chain-id mismatch");
         const key = await checkSigner(chain, signer);
+        if (key.algo) throw new Error(POST_QUANTUM_DIRECT_ONLY);
         const ledger = key.type === "ledger" ? { hdAccount: key.hdAccount, hdIndex: key.hdIndex, prefix: chain.bech32Config.bech32PrefixAccAddr } : undefined;
         const result = await requestApproval({
           type: "sign",
@@ -524,6 +539,7 @@ export function createWalletCore(platform: Platform) {
         const [chainId, signer, data] = params as [string, string, { text?: string; b64?: string }];
         const chain = await requirePermission(origin, chainId, requester);
         const key = await checkSigner(chain, signer);
+        if (key.algo) throw new Error(POST_QUANTUM_DIRECT_ONLY);
         const hasText = typeof data?.text === "string";
         const hasB64 = typeof data?.b64 === "string";
         if (hasText === hasB64) throw new Error("signArbitrary needs exactly one of text or b64");
@@ -665,13 +681,18 @@ export function createWalletCore(platform: Platform) {
         await local.set("selected-key", req.id);
         await broadcastKeystoreChange();
         return null;
+      case "mlDsa65Chains": {
+        const chains = req.chains.slice(0, 64).map((c) => validateChainInfo(c));
+        const supported = await Promise.all(chains.map((c) => mlDsa65.supports(c)));
+        return chains.filter((_, i) => supported[i]).map((c) => c.chainId);
+      }
       case "getAccount": {
-        const chain = validateChainInfo(req.chain);
+        const chain = await chainForKeyId(req.keyId, validateChainInfo(req.chain));
         const a = await keyring.getAccount(req.keyId, chain);
         return { address: a.address, algo: a.algo, pubkey: b64encode(a.pubkey) };
       }
       case "signDirect": {
-        const chain = validateChainInfo(req.chain);
+        const chain = await chainForKeyId(req.keyId, validateChainInfo(req.chain));
         const wallet = await keyring.getDirectSigner(req.keyId, chain);
         await touch();
         const res = await wallet.signDirect(

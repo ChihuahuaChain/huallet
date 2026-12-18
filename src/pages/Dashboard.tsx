@@ -1,6 +1,7 @@
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Coins, Eye, EyeOff, Gift, Lock, Search, Repeat, ShieldQuestion, Usb } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Coins, Eye, EyeOff, Gift, Lock, Search, Repeat, ShieldPlus, ShieldQuestion, Usb } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useWallet } from "@/state/wallet";
 import { Amount, Fiat, MASK } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
 import { requestTx } from "@/components/TxModal";
@@ -36,13 +37,16 @@ export function UnreadableStakingNote({ staking }: { staking: ChainStaking[] }) 
   return <Alert tone="warning">{t("stake.unavailableChains", { chains: failed.map((s) => s.chain.chainName).join(", ") })}</Alert>;
 }
 
-/** Chains enabled in settings that the active Ledger account can't derive an address on. */
+/** Chains enabled in settings that the active account (Ledger or post-quantum) has no address on. */
 export function UnsupportedChainsNote({ chains }: { chains: ChainInfo[] }) {
   const t = useT();
+  const postQuantum = useWallet((s) => !!s.backend?.postQuantum);
   if (chains.length === 0) return null;
+  const names = chains.map((c) => c.chainName).join(", ");
+  if (postQuantum) return <Alert tone="info" icon={<ShieldPlus className="size-4 text-muted" />}>{t("pq.unsupportedChains", { chains: names })}</Alert>;
   return (
     <Alert tone="info" icon={<Usb className="size-4 text-muted" />}>
-      {t("ledger.unsupportedChains", { chains: chains.map((c) => c.chainName).join(", ") })}
+      {t("ledger.unsupportedChains", { chains: names })}
     </Alert>
   );
 }

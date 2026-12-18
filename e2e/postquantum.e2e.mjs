@@ -1,0 +1,157 @@
+// Post-quantum account end to end, against a local Cosmos SDK >= 0.55 node:
+//   npm run build:ext && PQ_DEVNET_RPC=http://localhost:26657 PQ_DEVNET_REST=http://localhost:1317 node e2e/postquantum.e2e.mjs
+// The ML-DSA-65 account at m/44'/118'/0'/0/0 of the "abandon … about" phrase must hold some "stake".
+import puppeteer from "puppeteer-core";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const EXT = join(ROOT, "dist-extension", "chrome");
+const OUT = join(ROOT, "e2e", "screenshots");
+mkdirSync(OUT, { recursive: true });
+const RPC = process.env.PQ_DEVNET_RPC ?? "http://localhost:26657";
+const REST = process.env.PQ_DEVNET_REST ?? "http://localhost:1317";
+const ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+const PQ_ADDRESS = "cosmos1lvscj0p3939wz8es7z3n9n566ugpcan7yqkyyl";
+const CLASSIC_ADDRESS = "cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => console.log("•", ...a);
+
+const chainId = (await (await fetch(`${RPC}/status`)).json()).result.node_info.network;
+const stake = { coinDenom: "STAKE", coinMinimalDenom: "stake", coinDecimals: 6 };
+const devnet = {
+  chainId,
+  chainName: "PQ Devnet",
+  rpc: RPC,
+  rest: REST,
+  bip44: { coinType: 118 },
+  bech32Config: Object.fromEntries(
+    [["bech32PrefixAccAddr", ""], ["bech32PrefixAccPub", "pub"], ["bech32PrefixValAddr", "valoper"], ["bech32PrefixValPub", "valoperpub"], ["bech32PrefixConsAddr", "valcons"], ["bech32PrefixConsPub", "valconspub"]].map(([k, s]) => [k, "cosmos" + s]),
+  ),
+  currencies: [stake],
+  feeCurrencies: [{ ...stake, gasPriceStep: { low: 0.01, average: 0.02, high: 0.03 } }],
+  stakeCurrency: stake,
+  features: ["ml-dsa-65"], // ignored on purpose: support has to be detected
+  isTestnet: true,
+};
+
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome",
+  headless: true,
+  pipe: true,
+  enableExtensions: [EXT],
+  userDataDir: mkdtempSync(join(tmpdir(), "huallet-pq-")),
+  args: ["--no-first-run", "--no-default-browser-check"],
+});
+let tab;
+try {
+  const sw = await browser.waitForTarget((t) => t.type() === "service_worker" && t.url().endsWith("/background.js"), { timeout: 15000, polling: 500 });
+  const extId = new URL(sw.url()).host;
+  tab = await browser.newPage();
+  tab.on("pageerror", (e) => console.log("  [page error]", e.message));
+  await tab.setViewport({ width: 1280, height: 900 });
+  const open = async (hash) => {
+    await tab.goto(`chrome-extension://${extId}/popup.html#${hash}`);
+    await tab.reload();
+  };
+  const text = () => tab.evaluate(() => document.body.innerText);
+  const waitText = (s, ms = 20000) => tab.waitForFunction((x) => document.body.innerText.includes(x), { timeout: ms, polling: 300 }, s);
+  const click = async (label) => {
+    const ok = await tab.evaluate((l) => {
+      const el = [...document.querySelectorAll("button,a,[role=button]")].find((e) => e.innerText.trim().startsWith(l) && !e.disabled);
+      el?.click();
+      return !!el;
+    }, label);
+    if (!ok) throw new Error(`No button "${label}". Page: ${(await text()).slice(0, 500)}`);
+    await sleep(500);
+  };
+
+  await tab.goto(`chrome-extension://${extId}/popup.html`);
+  await waitText("Create a new wallet");
+  const created = await tab.evaluate((m) => chrome.runtime.sendMessage({ type: "create", password: "Test-Huahua-2026!", key: { name: "Classic", type: "mnemonic", secret: m, backedUp: true } }), ABANDON);
+  if (!created.ok) throw new Error("create failed: " + created.error);
+
+  // Without a chain that accepts them, post-quantum accounts are not offered.
+  await open("/accounts/add");
+  await waitText("Import a wallet");
+  await sleep(4000);
+  if ((await text()).includes("Post-quantum account")) throw new Error("Post-quantum offered without a supporting chain");
+  log("not offered while no enabled chain accepts ML-DSA-65");
+
+  await tab.evaluate(async (chain) => {
+    const raw = (await chrome.storage.local.get("huallet:chains"))["huallet:chains"];
+    const st = raw ? JSON.parse(raw) : { state: {}, version: 1 };
+    st.state.customChains = [chain];
+    st.state.enabledChainIds = ["chihuahua-1", "cosmoshub-4", "osmosis-1", chain.chainId];
+    st.state.selectedChainId = chain.chainId;
+    await chrome.storage.local.set({ "huallet:chains": JSON.stringify(st) });
+  }, devnet);
+  await open("/accounts/add");
+  await waitText("Post-quantum account");
+  log("offered once the devnet is enabled");
+  await click("Post-quantum account");
+  await waitText("Available on: PQ Devnet");
+  await tab.screenshot({ path: join(OUT, "pq-1-intro.png") });
+  const intro = await text();
+  if (/Available on:.*(Cosmos Hub|Chihuahua|Osmosis)/.test(intro)) throw new Error("A chain without ML-DSA-65 is listed as available");
+  await click("Use a recovery phrase I already have");
+  await tab.type("textarea", ABANDON);
+  if ((await text()).includes("Private key")) throw new Error("Private key import offered for a post-quantum account");
+  await click("Continue");
+  await waitText("Name your account");
+  await tab.$eval("form input", (el) => el.select());
+  await tab.type("form input", "Quantum");
+  await tab.evaluate(() => document.querySelector("form button[type=submit]").click());
+  await waitText("Total balance");
+  await sleep(5000);
+  await tab.screenshot({ path: join(OUT, "pq-2-dashboard.png") });
+  const dash = await text();
+  if (/Ledger/.test(dash)) throw new Error("The dashboard mentions Ledger for a post-quantum account");
+  if (!/No address with this post-quantum account: Chihuahua, Cosmos Hub, Osmosis/.test(dash)) throw new Error("Chains without ML-DSA-65 are not explained");
+  log("dashboard:", dash.match(/STAKE\s+PQ Devnet\s+[\d.,]+/)?.[0].replace(/\s+/g, " "), "| other chains explained");
+
+  const account = await tab.evaluate(async (chain) => {
+    const st = await chrome.runtime.sendMessage({ type: "status" });
+    const key = st.result.keys.find((k) => k.algo);
+    const on = async (c) => chrome.runtime.sendMessage({ type: "getAccount", keyId: key.id, chain: c });
+    const hub = { ...chain, chainId: "cosmoshub-4", chainName: "Cosmos Hub", rpc: "https://rpc.cosmos.directory/cosmoshub", rest: "https://rest.cosmos.directory/cosmoshub" };
+    return { algo: key.algo, devnet: await on(chain), hub: await on(hub) };
+  }, devnet);
+  if (account.algo !== "ml_dsa_65" || account.devnet.result?.address !== PQ_ADDRESS) throw new Error("Unexpected account: " + JSON.stringify(account).slice(0, 300));
+  if (account.hub.ok) throw new Error("A post-quantum address was derived for Cosmos Hub");
+  log("address on the devnet:", account.devnet.result.address, "| on Cosmos Hub:", account.hub.error);
+
+  await open("/send");
+  await tab.waitForSelector('input[placeholder="cosmos1…"]', { timeout: 15000 });
+  await sleep(3000);
+  await tab.type('input[placeholder="cosmos1…"]', CLASSIC_ADDRESS);
+  await tab.type('input[placeholder="0.00"]', "1.5");
+  await click("Continue");
+  await tab.waitForFunction(() => /Gas limit/.test(document.querySelector("[role=dialog]")?.innerText ?? ""), { timeout: 60000, polling: 500 });
+  await sleep(1000);
+  await tab.screenshot({ path: join(OUT, "pq-3-review.png") });
+  const review = await tab.evaluate(() => document.querySelector("[role=dialog]").innerText);
+  log("review:", review.split("\n").filter((l) => /Gas limit|\d{3},\d{3}|would fail|Insufficient/.test(l)).join(" | "));
+  await tab.evaluate(() => [...document.querySelectorAll("[role=dialog] button")].find((b) => /^Approve/.test(b.innerText.trim())).click());
+  await tab.waitForFunction(() => /Transaction (confirmed|failed)/.test(document.querySelector("[role=dialog]")?.innerText ?? ""), { timeout: 60000, polling: 500 });
+  await tab.screenshot({ path: join(OUT, "pq-4-result.png") });
+  const done = await tab.evaluate(() => document.querySelector("[role=dialog]").innerText);
+  if (!done.includes("Transaction confirmed")) throw new Error("Not confirmed: " + done.slice(0, 300));
+  const hash = done.replace(/\s+/g, "").match(/[0-9A-F]{64}/)[0];
+  const onChain = await (await fetch(`${REST}/cosmos/tx/v1beta1/txs/${hash}`)).json();
+  const r = onChain.tx_response;
+  log("tx", hash, "code", r.code, "gas", `${r.gas_used}/${r.gas_wanted}`, "key", onChain.tx.auth_info.signer_infos[0].public_key["@type"]);
+  if (r.code !== 0) throw new Error("Transaction failed: " + r.raw_log);
+  console.log("POST-QUANTUM E2E OK");
+} catch (e) {
+  console.error("POST-QUANTUM E2E FAILED:", e.message);
+  if (tab) {
+    await tab.screenshot({ path: join(OUT, "pq-failed.png") }).catch(() => {});
+    console.error((await tab.evaluate(() => document.body.innerText).catch(() => "")).slice(0, 1200));
+  }
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}
