@@ -797,6 +797,8 @@ const ko: Record<string, string> = {
   "transfer.import.done": "계정 {n}개를 가져왔습니다",
   "transfer.import.skipped": "{n}개는 이미 이 휴대폰에 있어 건너뜀",
   "transfer.import.noneNew": "이 전송의 모든 계정이 이미 이 휴대폰에 있습니다.",
+  "transfer.import.refusedTitle": "일부 계정을 가져오지 못했습니다",
+  "transfer.import.refused": "{names}: 같은 복구 구문과 경로를 이 휴대폰의 다른 유형 계정(기존 또는 양자 내성)이 이미 사용하고 있습니다.",
 };
 
 export default ko;

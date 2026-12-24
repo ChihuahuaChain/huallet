@@ -93,6 +93,12 @@ export interface KeyringStatus {
   backupPending: boolean;
 }
 
+export interface ImportResult {
+  added: KeyMeta[];
+  skipped: number;
+  refused: string[];
+}
+
 /** An account with its secret, complete enough to recreate it elsewhere. */
 export type ExportedKey = Required<Omit<NewKey, "algo">> & Pick<NewKey, "algo">;
 
@@ -556,10 +562,14 @@ export class Keyring {
     return c.keys.map((k) => ({ name: k.name, type: k.type, secret: k.secret, hdAccount: k.hdAccount, hdIndex: k.hdIndex, backedUp: k.backedUp, ...(k.algo ? { algo: k.algo } : {}) }));
   }
 
-  /** Adds several accounts at once; ones already present are skipped, not errors. */
-  importKeys(keys: NewKey[]): Promise<{ added: KeyMeta[]; skipped: number }> {
+  /**
+   * Adds several accounts at once; ones already present are skipped, not errors. `refused` names those
+   * left out because their phrase and path back an account of the other kind.
+   */
+  importKeys(keys: NewKey[]): Promise<ImportResult> {
     return this.addition(async (c, assertAllowed) => {
       const added: StoredKey[] = [];
+      const refused: string[] = [];
       let skipped = 0;
       for (const k of keys) {
         const stored = toStored(k);
@@ -568,7 +578,13 @@ export class Keyring {
           skipped++;
           continue;
         }
-        await assertAllowed([...c.keys, ...added], stored);
+        try {
+          await assertAllowed([...c.keys, ...added], stored);
+        } catch (e) {
+          if (!(e instanceof PostQuantumKeyError)) throw e;
+          refused.push(stored.name);
+          continue;
+        }
         added.push(stored);
       }
       if (added.length) {
@@ -580,7 +596,7 @@ export class Keyring {
           throw e;
         }
       }
-      return { added: added.map(toMeta), skipped };
+      return { added: added.map(toMeta), skipped, refused };
     });
   }
 

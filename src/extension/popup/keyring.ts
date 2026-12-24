@@ -1,4 +1,4 @@
-import type { ExportedKey, KeyMeta, NewKey } from "@/lib/keyring/keyring";
+import type { ExportedKey, ImportResult, KeyMeta, NewKey } from "@/lib/keyring/keyring";
 import { biometric } from "@/lib/biometric";
 import type { ChainInfo } from "@/lib/chains/types";
 import { clearAllStorage } from "@/lib/kv";
@@ -25,12 +25,13 @@ export const keyring = {
   /** Ids of the given chains that accept post-quantum (ML-DSA-65) accounts. */
   mlDsa65Chains: (chains: ChainInfo[]) => bg<string[]>({ type: "mlDsa65Chains", chains }),
   exportKeys: (password: string) => bg<ExportedKey[]>({ type: "exportKeys", password }),
-  importKeys: (keys: NewKey[]) => after(bg<{ added: KeyMeta[]; skipped: number }>({ type: "importKeys", keys })),
+  importKeys: (keys: NewKey[]) => after(bg<ImportResult>({ type: "importKeys", keys })),
   /** First run from a transfer: the wallet is created with the first account, the rest follow. */
   createWithKeys: async (password: string, keys: NewKey[]) => {
     await bg<KeyMeta>({ type: "create", password, key: keys[0] });
-    if (keys.length > 1) await bg({ type: "importKeys", keys: keys.slice(1) });
+    const refused = keys.length > 1 ? (await bg<ImportResult>({ type: "importKeys", keys: keys.slice(1) })).refused : [];
     await refresh();
+    return { refused };
   },
   pendingBackupSecret: (id: string, password: string) => bg<string>({ type: "pendingBackupSecret", id, password }),
   changePassword: async (oldPassword: string, newPassword: string) => {

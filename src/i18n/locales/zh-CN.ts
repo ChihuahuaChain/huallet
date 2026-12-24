@@ -797,6 +797,8 @@ const zhCN: Record<string, string> = {
   "transfer.import.done": "已导入 {n} 个账户",
   "transfer.import.skipped": "{n} 个已在此手机上，已跳过",
   "transfer.import.noneNew": "此传输中的所有账户都已在此手机上。",
+  "transfer.import.refusedTitle": "部分账户未导入",
+  "transfer.import.refused": "{names}：此手机上已有另一类账户（普通或抗量子）使用相同的助记词和路径。",
 };
 
 export default zhCN;

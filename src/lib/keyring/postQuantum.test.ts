@@ -5,6 +5,7 @@ import { BUILTIN_CHAINS } from "../chains/builtin";
 import type { ChainInfo } from "../chains/types";
 import { decrypt, encryptWithKey, type EncryptedVault } from "../crypto/vault";
 import { memoryKV, type KV } from "../kv";
+import { createTransfer, FrameCollector, open, toNewKeys } from "../sync/transfer";
 import { hdPathFor, Keyring, keySupportsChain, ML_DSA_65_FEATURE, PostQuantumKeyError, previewAddress, type NewKey } from "./keyring";
 
 const ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -60,23 +61,31 @@ describe("post-quantum accounts in the keyring", () => {
   it("refuses to back a classic and a post-quantum account with one phrase and path", async () => {
     await keyring.create("password-123", { name: "Classic", type: "mnemonic", secret: ABANDON });
     await expect(keyring.addKey({ name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" })).rejects.toThrow(/already used by the classic account "Classic"/);
-    await expect(keyring.importKeys([{ name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" }])).rejects.toBeInstanceOf(PostQuantumKeyError);
     expect(await keyring.listKeys()).toHaveLength(1);
 
     // The other way round too: the classic account would expose the post-quantum key later.
     const other = new Keyring(memoryKV(), memoryKV());
     await other.create("password-123", { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
     await expect(other.addKey({ name: "Classic", type: "mnemonic", secret: ABANDON })).rejects.toThrow(/already used by the post-quantum account "PQ"/);
-    // Both in one batch are refused as well, and nothing is kept.
-    const third = new Keyring(memoryKV(), memoryKV());
-    await third.create("password-123", { name: "First", type: "privateKey", secret: "4f".repeat(32) });
-    await expect(
-      third.importKeys([
-        { name: "Classic", type: "mnemonic", secret: ABANDON },
-        { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" },
-      ]),
-    ).rejects.toBeInstanceOf(PostQuantumKeyError);
-    expect(await third.listKeys()).toHaveLength(1);
+  });
+
+  it("leaves out only the conflicting accounts of a transfer, and names them", async () => {
+    const { privkey } = await classicKey(1);
+    await keyring.create("password-123", { name: "Classic", type: "mnemonic", secret: ABANDON });
+    const { code, frames } = await createTransfer([
+      { name: "Quantum", type: "mnemonic", secret: ABANDON, hdAccount: 0, hdIndex: 0, backedUp: true, algo: "ml_dsa_65" },
+      { name: "Other quantum", type: "mnemonic", secret: ABANDON, hdAccount: 0, hdIndex: 1, backedUp: true, algo: "ml_dsa_65" },
+      { name: "Raw", type: "privateKey", secret: privkey, hdAccount: 0, hdIndex: 0, backedUp: true },
+      { name: "Second", type: "mnemonic", secret: ABANDON, hdAccount: 0, hdIndex: 2, backedUp: true },
+      { name: "Same", type: "mnemonic", secret: ABANDON, hdAccount: 0, hdIndex: 0, backedUp: true },
+    ]);
+    const collector = new FrameCollector();
+    for (const f of frames) collector.add(f);
+    const { added, skipped, refused } = await keyring.importKeys(toNewKeys(await open(collector.envelope(), code)));
+    expect(added.map((k) => k.name)).toEqual(["Other quantum", "Second"]);
+    expect(skipped).toBe(1);
+    expect(refused).toEqual(["Quantum", "Raw"]);
+    expect((await keyring.listKeys()).map((k) => k.name)).toEqual(["Classic", "Other quantum", "Second"]);
   });
 
   it("refuses the same key held as a private key or on a Ledger, in either order", async () => {

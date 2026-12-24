@@ -797,6 +797,8 @@ const ja: Record<string, string> = {
   "transfer.import.done": "{n} 件のアカウントを読み込みました",
   "transfer.import.skipped": "{n} 件はすでにこのスマホにあるためスキップ",
   "transfer.import.noneNew": "この転送のアカウントはすべて、すでにこのスマホにあります。",
+  "transfer.import.refusedTitle": "一部のアカウントを読み込めませんでした",
+  "transfer.import.refused": "{names}: 同じリカバリーフレーズとパスを、このスマホにある別の種類のアカウント（従来または耐量子）がすでに使っています。",
 };
 
 export default ja;

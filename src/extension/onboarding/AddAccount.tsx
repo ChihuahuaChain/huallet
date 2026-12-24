@@ -26,9 +26,11 @@ export function AddAccount() {
           navigate("/");
         }}
         onCompleteMany={async (keys) => {
-          const { added, skipped } = await keyring.importKeys(keys);
-          if (!added.length) throw new Error(t("transfer.import.noneNew"));
+          const { added, skipped, refused } = await keyring.importKeys(keys);
+          const refusedText = refused.length ? t("transfer.import.refused", { names: refused.join(", ") }) : "";
+          if (!added.length) throw new Error(refusedText || t("transfer.import.noneNew"));
           toast.success(t("transfer.import.done", { n: added.length }), skipped ? t("transfer.import.skipped", { n: skipped }) : undefined);
+          if (refusedText) toast.error(t("transfer.import.refusedTitle"), refusedText);
           navigate("/");
         }}
       />

@@ -797,6 +797,8 @@ const ptBR: Record<string, string> = {
   "transfer.import.done": "{n} contas importadas",
   "transfer.import.skipped": "{n} já estavam neste celular, ignoradas",
   "transfer.import.noneNew": "Todas as contas desta transferência já estão neste celular.",
+  "transfer.import.refusedTitle": "Algumas contas não foram importadas",
+  "transfer.import.refused": "{names}: neste celular, a mesma frase de recuperação e o mesmo caminho já são usados por uma conta do outro tipo, clássica ou pós-quântica.",
 };
 
 export default ptBR;

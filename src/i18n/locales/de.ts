@@ -797,6 +797,8 @@ const de: Record<string, string> = {
   "transfer.import.done": "{n} Konten importiert",
   "transfer.import.skipped": "{n} schon auf diesem Handy, übersprungen",
   "transfer.import.noneNew": "Alle Konten dieser Übertragung sind schon auf diesem Handy.",
+  "transfer.import.refusedTitle": "Einige Konten wurden nicht importiert",
+  "transfer.import.refused": "{names}: Auf diesem Handy nutzt bereits ein Konto der anderen Art, klassisch oder Post-Quanten, dieselbe Wiederherstellungsphrase und denselben Pfad.",
 };
 
 export default de;

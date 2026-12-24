@@ -315,6 +315,8 @@ export const en = {
   "transfer.import.done": "{n} accounts imported",
   "transfer.import.skipped": "{n} already on this phone, skipped",
   "transfer.import.noneNew": "Every account in this transfer is already on this phone.",
+  "transfer.import.refusedTitle": "Some accounts were not imported",
+  "transfer.import.refused": "{names}: this phone already uses the same recovery phrase and path for an account of the other kind, classic or post-quantum.",
   "accounts.manage": "Manage accounts",
   "accounts.defaultName": "Account {n}",
   "accounts.type.mnemonic": "Recovery phrase",

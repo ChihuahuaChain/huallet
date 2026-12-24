@@ -1,5 +1,6 @@
 import { Lock, ShieldCheck, Zap } from "lucide-react";
 import { Mascot, Logo } from "@/components/Logo";
+import { toast } from "@/components/Toaster";
 import { useT } from "@/i18n";
 import { keyring } from "@/extension/popup/keyring";
 import { KeyFlow } from "./KeyFlow";
@@ -32,7 +33,10 @@ export function Onboarding() {
             withPassword
             defaultName={t("accounts.defaultName", { n: 1 })}
             onComplete={async (key, password) => void (await keyring.create(password, key))}
-            onCompleteMany={(keys, password) => keyring.createWithKeys(password, keys)}
+            onCompleteMany={async (keys, password) => {
+              const { refused } = await keyring.createWithKeys(password, keys);
+              if (refused.length) toast.error(t("transfer.import.refusedTitle"), t("transfer.import.refused", { names: refused.join(", ") }));
+            }}
           />
         </div>
       </section>

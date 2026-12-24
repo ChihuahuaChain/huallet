@@ -797,6 +797,8 @@ const es: Record<string, string> = {
   "transfer.import.done": "{n} cuentas importadas",
   "transfer.import.skipped": "{n} ya estaban en este teléfono, omitidas",
   "transfer.import.noneNew": "Todas las cuentas de esta transferencia ya están en este teléfono.",
+  "transfer.import.refusedTitle": "Algunas cuentas no se han importado",
+  "transfer.import.refused": "{names}: en este teléfono, la misma frase de recuperación y la misma ruta ya las usa una cuenta del otro tipo, clásica o poscuántica.",
 };
 
 export default es;
