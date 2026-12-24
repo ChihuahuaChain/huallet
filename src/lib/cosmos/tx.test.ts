@@ -4,9 +4,17 @@ import { SendAuthorization } from "cosmjs-types/cosmos/bank/v1beta1/authz";
 import { GenericAuthorization } from "cosmjs-types/cosmos/authz/v1beta1/authz";
 import { AuthorizationType, StakeAuthorization } from "cosmjs-types/cosmos/staking/v1beta1/authz";
 import type { Any } from "cosmjs-types/google/protobuf/any";
+import { BaseAccount } from "cosmjs-types/cosmos/auth/v1beta1/auth";
 import { AuthInfo, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
+import {
+  BaseVestingAccount,
+  ContinuousVestingAccount,
+  DelayedVestingAccount,
+  PeriodicVestingAccount,
+  PermanentLockedAccount,
+} from "cosmjs-types/cosmos/vesting/v1beta1/vesting";
 import { DIRECT_SWAP_TYPE_URL } from "../dex/huahuaswap";
-import { aminoSignExtras, aminoTypes, computeFee, directSignExtras, isGasOutlier, msg, msgsToJson, summarize, summarizeAmino } from "./tx";
+import { accountParser, aminoSignExtras, aminoTypes, computeFee, directSignExtras, isGasOutlier, msg, msgsToJson, summarize, summarizeAmino } from "./tx";
 
 const execute = (msg: Uint8Array, funds: Array<{ denom: string; amount: string }> = []) => ({
   typeUrl: "/cosmwasm.wasm.v1.MsgExecuteContract",
@@ -266,5 +274,36 @@ describe("isGasOutlier", () => {
   it("leaves heavy contract calls and large batches alone", () => {
     expect(isGasOutlier(2_500_000, 1)).toBe(false);
     expect(isGasOutlier(30_000_000, 100)).toBe(false);
+  });
+});
+
+describe("accountParser", () => {
+  const address = "chihuahua19rl4cm2hmr8afy4kldpxz3fka4jguq0al4qn7h";
+  const parsed = { address, pubkey: null, accountNumber: 4242n, sequence: 7 };
+  // A key type cosmjs cannot decode, so every account type goes through the fallback.
+  const pubKey = { typeUrl: "/cosmos.crypto.future.PubKey", value: new Uint8Array([10, 2, 1, 2]) };
+  const base = BaseAccount.fromPartial({ address, pubKey, accountNumber: 4242n, sequence: 7n });
+  const baseVestingAccount = BaseVestingAccount.fromPartial({ baseAccount: base, originalVesting: [{ denom: "uhuahua", amount: "5" }], endTime: 9n });
+
+  it.each<[string, Uint8Array]>([
+    ["/cosmos.auth.v1beta1.BaseAccount", BaseAccount.encode(base).finish()],
+    ["/cosmos.vesting.v1beta1.BaseVestingAccount", BaseVestingAccount.encode(baseVestingAccount).finish()],
+    ["/cosmos.vesting.v1beta1.ContinuousVestingAccount", ContinuousVestingAccount.encode(ContinuousVestingAccount.fromPartial({ baseVestingAccount, startTime: 3n })).finish()],
+    ["/cosmos.vesting.v1beta1.DelayedVestingAccount", DelayedVestingAccount.encode(DelayedVestingAccount.fromPartial({ baseVestingAccount })).finish()],
+    ["/cosmos.vesting.v1beta1.PeriodicVestingAccount", PeriodicVestingAccount.encode(PeriodicVestingAccount.fromPartial({ baseVestingAccount, startTime: 3n })).finish()],
+    ["/cosmos.vesting.v1beta1.PermanentLockedAccount", PermanentLockedAccount.encode(PermanentLockedAccount.fromPartial({ baseVestingAccount })).finish()],
+  ])("reads the account number and sequence of %s", (typeUrl, value) => {
+    expect(accountParser({ typeUrl, value })).toEqual(parsed);
+  });
+
+  it("reads a permanently locked account that has not signed yet", () => {
+    const fresh = BaseVestingAccount.fromPartial({ baseAccount: { address, accountNumber: 4242n } });
+    const value = PermanentLockedAccount.encode(PermanentLockedAccount.fromPartial({ baseVestingAccount: fresh })).finish();
+    expect(accountParser({ typeUrl: "/cosmos.vesting.v1beta1.PermanentLockedAccount", value })).toEqual({ ...parsed, sequence: 0 });
+  });
+
+  it("refuses an account without a base account instead of guessing", () => {
+    expect(() => accountParser({ typeUrl: "/x.Account", value: new Uint8Array([10, 2, 8, 1]) })).toThrow();
+    expect(() => accountParser({ typeUrl: "/x.Account", value: new Uint8Array() })).toThrow();
   });
 });
