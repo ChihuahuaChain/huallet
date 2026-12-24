@@ -1,9 +1,9 @@
-import { AlertTriangle, ArrowDown, ChevronDown, Info, Rocket, Search, Settings2 } from "lucide-react";
+import { AlertTriangle, ArrowDown, ChevronDown, Info, Rocket, Search, Settings2, ShieldQuestion } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { Amount } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
 import { requestTx } from "@/components/TxModal";
-import { Alert, Badge, Button, Card, EmptyState, Input, Modal, Skeleton, Spinner, Tabs, TokenIcon, cx } from "@/components/ui";
+import { Alert, Badge, Button, Card, EmptyState, Input, Modal, Skeleton, Spinner, Tabs, TokenIcon, amountTextSize, cx } from "@/components/ui";
 import { useAddress, useBalances } from "@/hooks/queries";
 import { useCurveQuote, useCurveState, useDexAssets, useDexParams, useDexPools, useLaunchpadTokens } from "@/hooks/useDex";
 import { useLocale, useT } from "@/i18n";
@@ -34,7 +34,11 @@ export function TokenButton({ asset, onClick }: { asset?: ResolvedAsset; onClick
     <button type="button" onClick={onClick} className="flex shrink-0 items-center gap-2 rounded-full border border-line bg-surface py-1.5 pl-1.5 pr-3 font-semibold hover:bg-surface-2">
       {asset ? <TokenIcon src={asset.coinImageUrl} symbol={asset.coinDenom} size={28} /> : <div className="size-7 rounded-full bg-surface-2" />}
       <span className="max-w-28 truncate">{asset?.coinDenom ?? "…"}</span>
-      {asset && !asset.verified && !asset.bridged && <Badge tone="warning" className="whitespace-nowrap">{t("assets.unverified")}</Badge>}
+      {asset && !asset.verified && !asset.bridged && (
+        <span role="img" title={t("assets.unverified")} aria-label={t("assets.unverified")} className="text-warning">
+          <ShieldQuestion className="size-4" />
+        </span>
+      )}
       <ChevronDown className="size-4 text-muted" />
     </button>
   );
@@ -216,6 +220,7 @@ function SwapPanel({ chain }: { chain: ChainInfo }) {
   const toAsset = assets[toDenom];
   const parsed = fromAsset ? parseAmount(amount, fromAsset.coinDecimals) : { value: null, error: false };
   const route = parsed.value && params.data && pools.data ? routeSwap(pools.data, params.data, from, toDenom, parsed.value, slippageBps) : undefined;
+  const received = route && toAsset ? formatAmount(route.received, toAsset.coinDecimals, { locale }) : "";
   const balance = balances[from] ?? 0n;
   const reserve = useFeeReserve(chain, from);
   const max = balance > reserve ? balance - reserve : 0n;
@@ -285,7 +290,7 @@ function SwapPanel({ chain }: { chain: ChainInfo }) {
               placeholder="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value.replace(",", "."))}
-              className="tabular min-w-0 flex-1 bg-transparent text-3xl font-semibold outline-none placeholder:text-muted/50"
+              className={cx("tabular min-w-0 flex-1 bg-transparent font-semibold outline-none placeholder:text-muted/50", amountTextSize(amount))}
               aria-label={t("swap.youPay")}
             />
             <TokenButton asset={fromAsset} onClick={() => setPicker("from")} />
@@ -310,8 +315,8 @@ function SwapPanel({ chain }: { chain: ChainInfo }) {
         <div className="rounded-[1.125rem] bg-surface-2 p-4">
           <div className="text-xs text-muted">{t("swap.youReceive")}</div>
           <div className="mt-2 flex items-center gap-3">
-            <div className="tabular min-w-0 flex-1 truncate text-3xl font-semibold">
-              {route && toAsset ? formatAmount(route.received, toAsset.coinDecimals, { locale }) : <span className="text-muted/50">0</span>}
+            <div className={cx("tabular min-w-0 flex-1 truncate font-semibold", amountTextSize(received))}>
+              {received || <span className="text-muted/50">0</span>}
             </div>
             <TokenButton asset={toAsset} onClick={() => setPicker("to")} />
           </div>
@@ -494,7 +499,7 @@ function CurveTrade({ chain, token, asset, onBack }: { chain: ChainInfo; token: 
               placeholder="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value.replace(",", "."))}
-              className="tabular min-w-0 flex-1 bg-transparent text-3xl font-semibold outline-none placeholder:text-muted/50"
+              className={cx("tabular min-w-0 flex-1 bg-transparent font-semibold outline-none placeholder:text-muted/50", amountTextSize(amount))}
               aria-label={t("swap.youPay")}
             />
             <span className="font-semibold">{side === "buy" ? "HUAHUA" : symbol}</span>

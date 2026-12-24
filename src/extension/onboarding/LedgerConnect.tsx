@@ -86,7 +86,7 @@ export function LedgerConnect({ onNext, onBack }: { onNext: (k: Omit<NewKey, "na
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-3">
-        <div className="flex size-11 items-center justify-center rounded-full bg-fill text-fg">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-fill text-fg">
           <Usb className="size-5" />
         </div>
         <div>

@@ -124,7 +124,10 @@ export function Dashboard() {
     () => [...portfolio.flatMap((p) => p.balances.map((b) => b.asset.coinGeckoId ?? "")), ...chains.map((c) => stakeCurrencyOf(c).coinGeckoId ?? "")].filter(Boolean),
     [portfolio, chains],
   );
-  const prices = usePrices(geckoIds).data ?? {};
+  const pricesQ = usePrices(geckoIds);
+  const prices = pricesQ.data ?? {};
+  // Without a price list the total is unknown, not zero.
+  const priced = showPrices && !(pricesQ.isError && !pricesQ.data);
   const priceOf = (id?: string) => (id ? prices[id] : undefined);
 
   const rows = portfolio.flatMap((p) =>
@@ -149,7 +152,7 @@ export function Dashboard() {
   const loading = portfolio.some((p) => p.isLoading);
   // The headline total is formatted once here, both to render it and to shrink the font as the
   // string gets longer so a big number never overflows the hero.
-  const totalStr = !showPrices || Number.isNaN(total) ? "—" : hideBalances ? MASK : formatFiat(total, fiat, locale);
+  const totalStr = !priced || Number.isNaN(total) ? "—" : hideBalances ? MASK : formatFiat(total, fiat, locale);
   const totalSize =
     totalStr.length > 21 ? "text-2xl sm:text-3xl"
     : totalStr.length > 17 ? "text-3xl sm:text-4xl"
@@ -370,10 +373,10 @@ export function Dashboard() {
           <div>
             <h1 className="text-[15px] font-medium tracking-[-0.011em] text-muted">{t("dashboard.total")}</h1>
             <div className={cx("mt-0.5 truncate pb-1 font-bold leading-[1.1] tracking-[-0.045em]", totalSize)}>
-              {showPrices && loading && total === 0 ? <Skeleton className="h-14 w-52" /> : <span className="tabular"><Total text={totalStr} /></span>}
+              {priced && loading && total === 0 ? <Skeleton className="h-14 w-52" /> : <span className="tabular"><Total text={totalStr} /></span>}
             </div>
           </div>
-          {showPrices && <Breakdown
+          {priced && <Breakdown
             parts={[
               { label: t("dashboard.available"), value: available, color: "bg-accent" },
               { label: t("dashboard.staked"), value: totals.staked, color: "bg-fg" },

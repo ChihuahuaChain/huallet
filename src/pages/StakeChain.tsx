@@ -244,14 +244,16 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
                   )}
                 </div>
                 {r > 0n && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-[3.125rem]">
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 min-[400px]:pl-[3.125rem]">
                     <span className="mr-auto text-[13px] text-muted">
                       {t("stake.rewards")} <Amount amount={r} decimals={cur.coinDecimals} className="font-semibold text-fg" />
                     </span>
-                    <Button size="sm" variant="ghost" onClick={() => claim([valoper])}>{t("stake.claim")}</Button>
-                    {!active && (
-                      <Button size="sm" variant="ghost" disabled={restakeAmountOf(r) === 0n} onClick={() => claimRestake([valoper])}>{t("stake.claimRestake")}</Button>
-                    )}
+                    <div className="ml-auto flex gap-1.5">
+                      <Button size="sm" variant="ghost" onClick={() => claim([valoper])}>{t("stake.claim")}</Button>
+                      {!active && (
+                        <Button size="sm" variant="ghost" disabled={restakeAmountOf(r) === 0n} onClick={() => claimRestake([valoper])}>{t("stake.claimRestake")}</Button>
+                      )}
+                    </div>
                   </div>
                 )}
                 {/* Auto-compound bots send the standard delegate message, which an epoched chain rejects. Keep the row only to revoke. */}

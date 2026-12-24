@@ -19,6 +19,11 @@ export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
 }
 
+/** Text size that keeps a typed swap amount readable next to the token button. */
+export function amountTextSize(amount: string): string {
+  return amount.length > 9 ? "text-base" : amount.length > 7 ? "text-xl" : amount.length > 5 ? "text-2xl" : "text-3xl";
+}
+
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "dark";
 type Size = "sm" | "md" | "lg";
 

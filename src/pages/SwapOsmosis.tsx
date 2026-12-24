@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowDown } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Amount } from "@/components/Amount";
 import { requestTx } from "@/components/TxModal";
-import { Alert, Button, Card, Skeleton, Spinner, cx } from "@/components/ui";
+import { Alert, Button, Card, Skeleton, Spinner, amountTextSize, cx } from "@/components/ui";
 import { useAddress, useBalances } from "@/hooks/queries";
 import { useLocale, useT } from "@/i18n";
 import type { ChainInfo } from "@/lib/chains/types";
@@ -48,6 +48,7 @@ export function OsmosisSwapPanel({ chain }: { chain: ChainInfo }) {
     retry: false,
   });
   const quote = quoteQ.data && parsed.value === debounced ? quoteQ.data : undefined;
+  const received = quote && toAsset ? formatAmount(quote.outAmount, toAsset.coinDecimals, { locale }) : "";
   const balance = balances[from] ?? 0n;
   const reserve = useFeeReserve(chain, from);
   const max = balance > reserve ? balance - reserve : 0n;
@@ -111,7 +112,7 @@ export function OsmosisSwapPanel({ chain }: { chain: ChainInfo }) {
               placeholder="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value.replace(",", "."))}
-              className="tabular min-w-0 flex-1 bg-transparent text-3xl font-semibold outline-none placeholder:text-muted/50"
+              className={cx("tabular min-w-0 flex-1 bg-transparent font-semibold outline-none placeholder:text-muted/50", amountTextSize(amount))}
               aria-label={t("swap.youPay")}
             />
             <TokenButton asset={fromAsset} onClick={() => setPicker("from")} />
@@ -136,9 +137,9 @@ export function OsmosisSwapPanel({ chain }: { chain: ChainInfo }) {
         <div className="rounded-[1.125rem] bg-surface-2 p-4">
           <div className="text-xs text-muted">{t("swap.youReceive")}</div>
           <div className="mt-2 flex items-center gap-3">
-            <div className="tabular min-w-0 flex-1 truncate text-3xl font-semibold">
-              {quote && toAsset ? (
-                formatAmount(quote.outAmount, toAsset.coinDecimals, { locale })
+            <div className={cx("tabular min-w-0 flex-1 truncate font-semibold", amountTextSize(received))}>
+              {received ? (
+                received
               ) : quoteQ.isFetching && parsed.value ? (
                 <Spinner className="size-6" />
               ) : (

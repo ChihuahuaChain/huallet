@@ -100,14 +100,16 @@ export function StakeOverview() {
                   <ChevronRight className="size-4 shrink-0 text-muted" />
                 </Link>
                 {s.rewards > 0n && (
-                  <div className="flex flex-wrap items-center gap-1.5 pb-3 pl-[3.875rem] pr-3">
+                  <div className="flex flex-wrap items-center gap-1.5 px-3 pb-3 min-[400px]:pl-[3.875rem]">
                     <span className="mr-auto min-w-0 text-[13px] text-muted">
                       {t("stake.rewards")} <Amount amount={s.rewards} decimals={cur.coinDecimals} className="font-semibold text-fg" />
                     </span>
-                    <Button size="sm" variant="secondary" onClick={() => claimAll(s, t("stake.claimTitle", { chain: s.chain.chainName }))}>
-                      {t("stake.claim")}
-                    </Button>
-                    <RestakeRewardsButton staking={s} />
+                    <div className="ml-auto flex gap-1.5">
+                      <Button size="sm" variant="secondary" onClick={() => claimAll(s, t("stake.claimTitle", { chain: s.chain.chainName }))}>
+                        {t("stake.claim")}
+                      </Button>
+                      <RestakeRewardsButton staking={s} />
+                    </div>
                   </div>
                 )}
               </div>

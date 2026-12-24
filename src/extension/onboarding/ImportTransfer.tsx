@@ -126,7 +126,7 @@ export function ImportTransfer({ onKeys, onBack, confirmLabel }: { onKeys: (keys
     return (
       <div className="space-y-5">
         <div className="flex items-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-full bg-fill text-fg">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-fill text-fg">
             <ShieldCheck className="size-5" />
           </div>
           <h2 className="text-xl font-semibold">{t("transfer.import.previewTitle", { n: keys.length })}</h2>
@@ -193,7 +193,7 @@ export function ImportTransfer({ onKeys, onBack, confirmLabel }: { onKeys: (keys
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-3">
-        <div className="flex size-11 items-center justify-center rounded-full bg-fill text-fg">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-fill text-fg">
           <QrIcon className="size-5" />
         </div>
         <div>

@@ -20,7 +20,7 @@ export function Onboarding() {
             <li className="flex items-center gap-3"><Zap className="size-5" /> {t("onboarding.hero.p3")}</li>
           </ul>
         </div>
-        <p className="text-xs text-muted">{t("onboarding.hero.footer")}</p>
+        <p className="mt-8 text-xs text-muted">{t("onboarding.hero.footer")}</p>
       </section>
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-xl">
