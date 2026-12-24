@@ -1,0 +1,24 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { KeyFlow } from "./KeyFlow";
+import { ImportSecret, ShowMnemonic } from "./parts";
+
+const PHRASE_NOTE = "This phrase belongs to a post-quantum account";
+const CLASSIC_NOTE = "If this phrase belongs to a post-quantum account, go back and choose &quot;Post-quantum account&quot;";
+const noop = () => {};
+
+describe("post-quantum accounts while adding an account", () => {
+  it("are offered before any chain is known to accept them", () => {
+    expect(renderToStaticMarkup(<KeyFlow withPassword defaultName="Account 1" onComplete={async () => {}} />)).toContain("Post-quantum account");
+  });
+
+  it("have their phrase labelled where it is written down", () => {
+    expect(renderToStaticMarkup(<ShowMnemonic onNext={noop} postQuantum />)).toContain(PHRASE_NOTE);
+    expect(renderToStaticMarkup(<ShowMnemonic onNext={noop} />)).not.toContain(PHRASE_NOTE);
+  });
+
+  it("are pointed out in the classic import only", () => {
+    expect(renderToStaticMarkup(<ImportSecret onNext={noop} />)).toContain(CLASSIC_NOTE);
+    expect(renderToStaticMarkup(<ImportSecret onNext={noop} postQuantum />)).not.toContain(CLASSIC_NOTE);
+  });
+});

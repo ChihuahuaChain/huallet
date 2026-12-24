@@ -1,4 +1,4 @@
-import { AlertTriangle, Eye, KeyRound, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Eye, KeyRound, ShieldCheck, ShieldPlus } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { Alert, Button, CopyButton, Field, Input, PasswordInput, Tabs, Textarea, cx } from "@/components/ui";
 import { useT } from "@/i18n";
@@ -18,7 +18,13 @@ export function MnemonicGrid({ words, blurred }: { words: string[]; blurred?: bo
   );
 }
 
-export function ShowMnemonic({ onNext, onBack }: { onNext: (mnemonic: string) => void; onBack?: () => void }) {
+/** Shown with the phrase of a post-quantum account: the words alone do not say which import restores it. */
+export function PostQuantumPhraseNote() {
+  const t = useT();
+  return <Alert tone="info" icon={<ShieldPlus className="size-4 text-muted" />}>{t("pq.phraseNote", { option: t("pq.choose") })}</Alert>;
+}
+
+export function ShowMnemonic({ onNext, onBack, postQuantum }: { onNext: (mnemonic: string) => void; onBack?: () => void; postQuantum?: boolean }) {
   const t = useT();
   const [length, setLength] = useState<"12" | "24">("24");
   const [mnemonic, setMnemonic] = useState(() => generateMnemonic(24));
@@ -46,6 +52,7 @@ export function ShowMnemonic({ onNext, onBack }: { onNext: (mnemonic: string) =>
       <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />} title={t("onboarding.create.warnTitle")}>
         {t("onboarding.create.warnBody")}
       </Alert>
+      {postQuantum && <PostQuantumPhraseNote />}
       <div className="relative">
         <MnemonicGrid words={words} blurred={!revealed} />
         {!revealed && (
@@ -219,6 +226,7 @@ export function ImportSecret({ onNext, onBack, postQuantum }: { onNext: (k: Omit
           )}
         </div>
       )}
+      {!postQuantum && mode === "mnemonic" && <p className="text-xs text-muted">{t("pq.import.classicNote", { option: t("pq.choose") })}</p>}
       {postQuantum && (
         <>
           <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />} title={t("pq.import.warnTitle")}>

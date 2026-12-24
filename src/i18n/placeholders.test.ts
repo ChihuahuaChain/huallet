@@ -19,6 +19,14 @@ describe("i18n placeholders", () => {
     expect(missing).toEqual([]);
   });
 
+  it("every language has every text", () => {
+    const missing = Object.entries(locales).flatMap(([path, src]) => {
+      const keys = new Set([...src.matchAll(/^\s*"([\w.-]+)":/gm)].map((m) => m[1]));
+      return Object.keys(en).filter((k) => !keys.has(k)).map((k) => `${path}: ${k}`);
+    });
+    expect(missing).toEqual([]);
+  });
+
   it("translations use the same placeholders as English", () => {
     const mismatched: string[] = [];
     for (const [path, src] of Object.entries(locales)) {

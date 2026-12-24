@@ -1,7 +1,7 @@
 import { Eye, KeyRound, Pencil, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { MnemonicGrid } from "@/extension/onboarding/parts";
+import { MnemonicGrid, PostQuantumPhraseNote } from "@/extension/onboarding/parts";
 import { AddressAvatar } from "@/components/AddressAvatar";
 import { toast } from "@/components/Toaster";
 import { Alert, Badge, Button, Card, CardHeader, CopyButton, Input, Modal } from "@/components/ui";
@@ -112,6 +112,7 @@ function SecretModal({ secret, onClose }: { secret: { key: KeyMeta; value: strin
   return (
     <Modal open onClose={onClose} title={secret.key.name} footer={<Button block onClick={onClose}>{t("common.done")}</Button>}>
       <div className="space-y-4">
+        {secret.key.algo && <PostQuantumPhraseNote />}
         <div className="relative">
           {secret.key.type === "mnemonic" ? (
             <MnemonicGrid words={secret.value.split(" ")} blurred={!shown} />

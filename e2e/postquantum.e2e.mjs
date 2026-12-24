@@ -1,6 +1,8 @@
 // Post-quantum account end to end, against a local Cosmos SDK >= 0.55 node:
 //   npm run build:ext && PQ_DEVNET_RPC=http://localhost:26657 PQ_DEVNET_REST=http://localhost:1317 node e2e/postquantum.e2e.mjs
 // The ML-DSA-65 account at m/44'/118'/0'/0/1 of the "abandon … about" phrase must hold some "stake".
+// PQ_DEVNET_DENOM and PQ_DEVNET_PREFIX adapt it to a node with another denom or address prefix.
+import { fromBech32, toBech32 } from "@cosmjs/encoding";
 import puppeteer from "puppeteer-core";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,13 +16,17 @@ mkdirSync(OUT, { recursive: true });
 const RPC = process.env.PQ_DEVNET_RPC ?? "http://localhost:26657";
 const REST = process.env.PQ_DEVNET_REST ?? "http://localhost:1317";
 const ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-const PQ_ADDRESS = "cosmos162r3n9azcczk2w4kqujnfjswdfq30qxt5jmdc5"; // address index 1
-const CLASSIC_ADDRESS = "cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4";
+const PREFIX = process.env.PQ_DEVNET_PREFIX ?? "cosmos";
+const DENOM = process.env.PQ_DEVNET_DENOM ?? "stake";
+const onDevnet = (address) => toBech32(PREFIX, fromBech32(address).data);
+const PQ_ADDRESS = onDevnet("cosmos162r3n9azcczk2w4kqujnfjswdfq30qxt5jmdc5"); // address index 1
+const CLASSIC_ADDRESS = onDevnet("cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4");
+const PASSWORD = "Test-Huahua-2026!";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log("•", ...a);
 
 const chainId = (await (await fetch(`${RPC}/status`)).json()).result.node_info.network;
-const stake = { coinDenom: "STAKE", coinMinimalDenom: "stake", coinDecimals: 6 };
+const stake = { coinDenom: "STAKE", coinMinimalDenom: DENOM, coinDecimals: 6 };
 const devnet = {
   chainId,
   chainName: "PQ Devnet",
@@ -28,7 +34,7 @@ const devnet = {
   rest: REST,
   bip44: { coinType: 118 },
   bech32Config: Object.fromEntries(
-    [["bech32PrefixAccAddr", ""], ["bech32PrefixAccPub", "pub"], ["bech32PrefixValAddr", "valoper"], ["bech32PrefixValPub", "valoperpub"], ["bech32PrefixConsAddr", "valcons"], ["bech32PrefixConsPub", "valconspub"]].map(([k, s]) => [k, "cosmos" + s]),
+    [["bech32PrefixAccAddr", ""], ["bech32PrefixAccPub", "pub"], ["bech32PrefixValAddr", "valoper"], ["bech32PrefixValPub", "valoperpub"], ["bech32PrefixConsAddr", "valcons"], ["bech32PrefixConsPub", "valconspub"]].map(([k, s]) => [k, PREFIX + s]),
   ),
   currencies: [stake],
   feeCurrencies: [{ ...stake, gasPriceStep: { low: 0.01, average: 0.02, high: 0.03 } }],
@@ -70,15 +76,25 @@ try {
 
   await tab.goto(`chrome-extension://${extId}/popup.html`);
   await waitText("Create a new wallet");
-  const created = await tab.evaluate((m) => chrome.runtime.sendMessage({ type: "create", password: "Test-Huahua-2026!", key: { name: "Classic", type: "mnemonic", secret: m, backedUp: true } }), ABANDON);
+  const created = await tab.evaluate((m, p) => chrome.runtime.sendMessage({ type: "create", password: p, key: { name: "Classic", type: "mnemonic", secret: m, backedUp: true } }), ABANDON, PASSWORD);
   if (!created.ok) throw new Error("create failed: " + created.error);
 
-  // Without a chain that accepts them, post-quantum accounts are not offered.
+  // Without a chain that accepts them, a post-quantum account can be restored but not created.
+  await open("/accounts/add");
+  await waitText("Post-quantum account");
+  await click("Post-quantum account");
+  await waitText("No enabled chain accepts post-quantum accounts right now");
+  await tab.screenshot({ path: join(OUT, "pq-0-no-chain.png") });
+  const without = await text();
+  if (without.includes("Create a new recovery phrase")) throw new Error("A new account is offered without a supporting chain");
+  if (!without.includes("Use a recovery phrase I already have")) throw new Error("Restoring is not offered without a supporting chain");
+  log("without a chain that accepts ML-DSA-65: restoring only, and why");
+
   await open("/accounts/add");
   await waitText("Import a wallet");
-  await sleep(4000);
-  if ((await text()).includes("Post-quantum account")) throw new Error("Post-quantum offered without a supporting chain");
-  log("not offered while no enabled chain accepts ML-DSA-65");
+  await click("Import a wallet");
+  await waitText('go back and choose "Post-quantum account"');
+  log("the classic import points to the post-quantum one");
 
   await tab.evaluate(async (chain) => {
     const raw = (await chrome.storage.local.get("huallet:chains"))["huallet:chains"];
@@ -90,9 +106,10 @@ try {
   }, devnet);
   await open("/accounts/add");
   await waitText("Post-quantum account");
-  log("offered once the devnet is enabled");
   await click("Post-quantum account");
   await waitText("Available on: PQ Devnet");
+  await waitText("Create a new recovery phrase");
+  log("offered in full once the devnet is enabled");
   await tab.screenshot({ path: join(OUT, "pq-1-intro.png") });
   const intro = await text();
   if (/Available on:.*(Cosmos Hub|Chihuahua|Osmosis)/.test(intro)) throw new Error("A chain without ML-DSA-65 is listed as available");
@@ -149,10 +166,31 @@ try {
   if (account.hub.ok) throw new Error("A post-quantum address was derived for Cosmos Hub");
   log("address on the devnet:", account.devnet.result.address, "| on Cosmos Hub:", account.hub.error);
 
+  await open("/settings/accounts");
+  await waitText("Quantum");
+  await tab.evaluate(() => [...document.querySelectorAll('button[aria-label="Reveal secret"]')].at(-1).click());
+  await tab.waitForSelector("[role=dialog] input[type=password]", { timeout: 15000 });
+  await tab.type("[role=dialog] input[type=password]", PASSWORD);
+  await tab.evaluate(() => document.querySelector("[role=dialog] button[type=submit]").click());
+  await waitText("This phrase belongs to a post-quantum account");
+  await tab.screenshot({ path: join(OUT, "pq-2b-reveal.png") });
+  const pending = await tab.evaluate((m) => chrome.runtime.sendMessage({ type: "addKey", key: { name: "Pending", type: "mnemonic", secret: m, hdIndex: 2, algo: "ml_dsa_65", backedUp: false } }), ABANDON);
+  await open(`/backup/${pending.result.id}`);
+  await tab.waitForSelector("[role=dialog] input[type=password]", { timeout: 15000 });
+  await tab.type("[role=dialog] input[type=password]", PASSWORD);
+  await tab.evaluate(() => document.querySelector("[role=dialog] button[type=submit]").click());
+  await waitText("This phrase belongs to a post-quantum account");
+  await tab.evaluate(async (id, p) => {
+    await chrome.runtime.sendMessage({ type: "removeKey", id, password: p });
+    const { keys } = (await chrome.runtime.sendMessage({ type: "status" })).result;
+    await chrome.runtime.sendMessage({ type: "selectKey", id: keys.find((k) => k.name === "Quantum").id });
+  }, pending.result.id, PASSWORD);
+  log("the reveal and backup screens name the kind of account");
+
   await open("/send");
-  await tab.waitForSelector('input[placeholder="cosmos1…"]', { timeout: 15000 });
+  await tab.waitForSelector(`input[placeholder="${PREFIX}1…"]`, { timeout: 15000 });
   await sleep(3000);
-  await tab.type('input[placeholder="cosmos1…"]', CLASSIC_ADDRESS);
+  await tab.type(`input[placeholder="${PREFIX}1…"]`, CLASSIC_ADDRESS);
   await tab.type('input[placeholder="0.00"]', "1.5");
   await click("Continue");
   await tab.waitForFunction(() => /Gas limit/.test(document.querySelector("[role=dialog]")?.innerText ?? ""), { timeout: 60000, polling: 500 });

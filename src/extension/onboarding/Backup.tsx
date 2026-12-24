@@ -7,7 +7,7 @@ import { useT } from "@/i18n";
 import { keyring } from "@/extension/popup/keyring";
 import { useKeyring as useWallet } from "@/extension/state/keyringStore";
 import { PasswordPrompt } from "../PasswordPrompt";
-import { MnemonicGrid, VerifyMnemonic } from "./parts";
+import { MnemonicGrid, PostQuantumPhraseNote, VerifyMnemonic } from "./parts";
 
 export function Backup() {
   const t = useT();
@@ -38,6 +38,7 @@ export function Backup() {
           <div className="space-y-5">
             <h1 className="text-xl font-semibold">{t("backup.title", { name: key.name })}</h1>
             <p className="text-sm text-muted">{t("onboarding.create.warnBody")}</p>
+            {key.algo && <PostQuantumPhraseNote />}
             <MnemonicGrid words={mnemonic.split(" ")} />
             <div className="flex gap-2">
               <Button variant="secondary" onClick={() => navigate(-1)}>{t("common.cancel")}</Button>

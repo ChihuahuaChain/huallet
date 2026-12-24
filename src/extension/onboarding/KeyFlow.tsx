@@ -33,9 +33,9 @@ export function KeyFlow({
   const [transferred, setTransferred] = useState<NewKey[] | null>(null);
   const [finishOrigin, setFinishOrigin] = useState<"verify" | "import" | "ledger">("import");
   const canTransfer = !!onCompleteMany && canScanQr();
-  // A post-quantum account is offered only once an enabled chain is found to accept it.
+  // A new post-quantum account is offered only once an enabled chain is found to accept it; restoring one always is.
   const enabledChains = useEnabledChains();
-  const [pqChains, setPqChains] = useState<string[]>([]);
+  const [pqChains, setPqChains] = useState<string[] | null>(null);
   const [postQuantum, setPostQuantum] = useState(false);
   useEffect(() => {
     let stale = false;
@@ -43,7 +43,9 @@ export function KeyFlow({
       (ids) => {
         if (!stale) setPqChains(enabledChains.filter((c) => ids.includes(c.chainId)).map((c) => c.chainName));
       },
-      () => {},
+      () => {
+        if (!stale) setPqChains([]);
+      },
     );
     return () => {
       stale = true;
@@ -113,25 +115,23 @@ export function KeyFlow({
             </div>
           </Card>
         </button>
-        {pqChains.length > 0 && (
-          <button
-            onClick={() => {
-              setPostQuantum(true);
-              setStep("postQuantum");
-            }}
-            className="group text-left sm:col-span-2"
-          >
-            <Card className="flex h-full items-center gap-4 p-5 transition-colors group-hover:border-rust">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-huahua-300 text-ink">
-                <ShieldPlus className="size-5" />
-              </div>
-              <div>
-                <div className="font-display text-lg font-semibold">{t("pq.choose")}</div>
-                <p className="mt-0.5 text-sm text-muted">{t("pq.chooseBody")}</p>
-              </div>
-            </Card>
-          </button>
-        )}
+        <button
+          onClick={() => {
+            setPostQuantum(true);
+            setStep("postQuantum");
+          }}
+          className="group text-left sm:col-span-2"
+        >
+          <Card className="flex h-full items-center gap-4 p-5 transition-colors group-hover:border-rust">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-huahua-300 text-ink">
+              <ShieldPlus className="size-5" />
+            </div>
+            <div>
+              <div className="font-display text-lg font-semibold">{t("pq.choose")}</div>
+              <p className="mt-0.5 text-sm text-muted">{t("pq.chooseBody")}</p>
+            </div>
+          </Card>
+        </button>
         {onCancel && (
           <button onClick={onCancel} className="text-sm text-muted hover:text-fg sm:col-span-2">
             {t("common.cancel")}
@@ -147,13 +147,23 @@ export function KeyFlow({
         <div className="space-y-5">
           <h2 className="text-xl font-semibold">{t("pq.choose")}</h2>
           <p className="text-sm text-muted">{t("pq.intro.body")}</p>
-          <Alert tone="info" title={t("pq.intro.chains", { chains: pqChains.join(", ") })}>
-            {t("pq.intro.elsewhere")}
-          </Alert>
+          {pqChains && (pqChains.length ? (
+            <Alert tone="info" title={t("pq.intro.chains", { chains: pqChains.join(", ") })}>
+              {t("pq.intro.elsewhere")}
+            </Alert>
+          ) : (
+            <Alert tone="info" title={t("pq.intro.noneTitle")}>
+              {t("pq.intro.noneBody")}
+            </Alert>
+          ))}
           <Alert tone="warning">{t("pq.intro.limits")}</Alert>
           <div className="grid gap-2">
-            <Button block onClick={() => setStep("show")}>{t("pq.intro.create")}</Button>
-            <p className="text-center text-xs text-muted">{t("pq.intro.createHint")}</p>
+            {!!pqChains?.length && (
+              <>
+                <Button block onClick={() => setStep("show")}>{t("pq.intro.create")}</Button>
+                <p className="text-center text-xs text-muted">{t("pq.intro.createHint")}</p>
+              </>
+            )}
             <Button block variant="secondary" onClick={() => setStep("import")}>{t("pq.intro.import")}</Button>
           </div>
           <button onClick={backToChoose} className="text-sm text-muted hover:text-fg">{t("common.back")}</button>
@@ -161,6 +171,7 @@ export function KeyFlow({
       )}
       {step === "show" && (
         <ShowMnemonic
+          postQuantum={postQuantum}
           onBack={backFromSecret}
           onNext={(m) => {
             setMnemonic(m);
