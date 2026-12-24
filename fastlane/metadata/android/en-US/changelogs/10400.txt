@@ -1,0 +1,5 @@
+- New, cleaner look that follows the phone's light or dark theme
+- Simpler home, send, receive and staking screens
+- Transactions from every type of vesting account
+- The total no longer reads zero when prices are unavailable
+- Ready for post-quantum accounts once the network supports them

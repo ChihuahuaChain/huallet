@@ -27,7 +27,7 @@ Huallet is the self-custodial wallet of Chihuahua Chain. Hold, send, stake, swap
 <li>Tap a QR code to show it full screen at full brightness</li>
 </ul>
 
-Every transaction is shown in full before you sign. No analytics, no ads, no trackers.
+Light and dark themes that follow the phone, or the one you choose. Every transaction is shown in full before you sign. No analytics, no ads, no trackers.
 
 Network connections:
 <ul>
