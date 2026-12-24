@@ -1,3 +1,5 @@
+import { Bip39, EnglishMnemonic, Slip10, Slip10Curve, stringToPath } from "@cosmjs/crypto";
+import { toHex } from "@cosmjs/encoding";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthInfo, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { memoryKV } from "@/lib/kv";
@@ -134,6 +136,15 @@ describe("provider boundaries", () => {
     expect(await list(ORIGIN)).toContain("private-1");
     await expect(core.handleProvider("https://other.example", "enable", [["private-1", "absent-1"]])).rejects.toThrow("Unknown chain id");
     await expect(core.handleProvider("https://other.example", "enable", [["absent-1", "absent-2"]])).rejects.toThrow("Unknown chain id");
+  });
+
+  it("compares a private key with a post-quantum account at the coin type of a custom chain", async () => {
+    // The key of the phrase at m/44'/330'/0'/0/0.
+    const seed = await Bip39.mnemonicToSeed(new EnglishMnemonic(ABANDON));
+    const { privkey } = Slip10.derivePath(Slip10Curve.Secp256k1, seed, stringToPath("m/44'/330'/0'/0/0"));
+    const { core } = makeCore({ appState: JSON.stringify({ state: { customChains: [{ ...CUSTOM, bip44: { coinType: 330 } }] }, version: 1 }) });
+    await core.handleUi({ type: "create", password: "password-123", key: { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" } });
+    await expect(core.handleUi({ type: "addKey", key: { name: "Raw", type: "privateKey", secret: toHex(privkey) } })).rejects.toThrow(/post-quantum account "PQ"/);
   });
 
   it("a suggested chain can't claim a registry name or replace a stored chain", async () => {

@@ -1,5 +1,5 @@
 import { rawSecp256k1PubkeyToRawAddress, Secp256k1HdWallet, Secp256k1Wallet, type OfflineAminoSigner } from "@cosmjs/amino";
-import { Bip39, EnglishMnemonic, Random, Secp256k1, stringToPath } from "@cosmjs/crypto";
+import { Bip39, EnglishMnemonic, Random, Secp256k1, Slip10, Slip10Curve, stringToPath } from "@cosmjs/crypto";
 import { fromBech32, fromHex, toBech32, toHex } from "@cosmjs/encoding";
 import {
   DirectEthSecp256k1HdWallet,
@@ -253,26 +253,57 @@ function toStored(k: NewKey): StoredKey {
   };
 }
 
+/** The secp256k1 public key of an account held without its phrase. */
+function barePubkey(k: StoredKey): string | undefined {
+  if (k.type === "ledger") return k.secret;
+  if (k.type === "privateKey") return toHex(Secp256k1.compressPubkey(Secp256k1.makeKeypair(fromHex(k.secret)).pubkey));
+  return undefined;
+}
+
+/** The secp256k1 public keys at a phrase's account and index, one per coin type. */
+async function classicPubkeys(k: StoredKey, coinTypes: number[]): Promise<Set<string>> {
+  const master = await Bip39.mnemonicToSeed(new EnglishMnemonic(k.secret));
+  return new Set(
+    coinTypes.map((coinType) => {
+      const { privkey } = Slip10.derivePath(Slip10Curve.Secp256k1, master, stringToPath(hdPathFor(coinType, k.hdAccount, k.hdIndex)));
+      const pubkey = toHex(Secp256k1.compressPubkey(Secp256k1.makeKeypair(privkey).pubkey));
+      privkey.fill(0);
+      return pubkey;
+    }),
+  );
+}
+
 /**
  * The ML-DSA-65 key at a path is generated from the secp256k1 private key at that same path. Once
  * the classic account there has signed anything its public key is on-chain, and whoever can break
  * the curve gets the private key, hence the post-quantum key too. So one phrase and path may back
- * a classic account or a post-quantum one, never both.
+ * a classic account or a post-quantum one, never both, even when the classic one is held as a
+ * private key or on a Ledger.
  */
-function seedConflict(keys: StoredKey[], candidate: StoredKey): StoredKey | undefined {
-  if (candidate.type !== "mnemonic") return undefined;
-  return keys.find(
-    (x) => x.type === "mnemonic" && x.secret === candidate.secret && x.hdAccount === candidate.hdAccount && x.hdIndex === candidate.hdIndex && x.algo !== candidate.algo,
-  );
+async function seedConflict(keys: StoredKey[], candidate: StoredKey, coinTypes: number[]): Promise<StoredKey | undefined> {
+  const others = keys.filter((x) => x.algo !== candidate.algo);
+  if (candidate.type === "mnemonic") {
+    const same = others.find((x) => x.type === "mnemonic" && x.secret === candidate.secret && x.hdAccount === candidate.hdAccount && x.hdIndex === candidate.hdIndex);
+    if (same || !candidate.algo) return same;
+    const bare = others.filter((x) => x.type !== "mnemonic");
+    if (!bare.length) return undefined;
+    const pubkeys = await classicPubkeys(candidate, coinTypes);
+    return bare.find((x) => pubkeys.has(barePubkey(x)!));
+  }
+  const pubkey = barePubkey(candidate)!;
+  for (const x of others) if ((await classicPubkeys(x, coinTypes)).has(pubkey)) return x;
+  return undefined;
 }
 
-function assertNoSeedConflict(keys: StoredKey[], candidate: StoredKey) {
-  const other = seedConflict(keys, candidate);
+async function assertNoSeedConflict(keys: StoredKey[], candidate: StoredKey, coinTypes: number[]) {
+  const other = await seedConflict(keys, candidate, coinTypes);
   if (!other) return;
   throw new PostQuantumKeyError(
     candidate.algo
       ? `This recovery phrase and path are already used by the classic account "${other.name}". A post-quantum account made from them would be only as safe as that one. Use a new recovery phrase, or another address index.`
-      : `This recovery phrase and path are already used by the post-quantum account "${other.name}". A classic account made from them would weaken it. Use another address index.`,
+      : candidate.type === "mnemonic"
+        ? `This recovery phrase and path are already used by the post-quantum account "${other.name}". A classic account made from them would weaken it. Use another address index.`
+        : `This key belongs to the recovery phrase and path of the post-quantum account "${other.name}". Using it as a classic account would weaken that one.`,
   );
 }
 
@@ -285,10 +316,13 @@ export class Keyring {
   private generation = 0;
   private locking = 0;
   private attempts: Promise<unknown> = Promise.resolve();
+  private additions: Promise<unknown> = Promise.resolve();
 
+  /** `coinTypes`: those of the chains the wallet knows, where a phrase's keys are in use. */
   constructor(
     private readonly local: KV,
     private readonly session: KV,
+    private readonly coinTypes: () => Promise<number[]> = async () => [],
   ) {}
 
   async hasVault(): Promise<boolean> {
@@ -463,15 +497,32 @@ export class Keyring {
     await this.lock();
   }
 
-  async addKey(k: NewKey): Promise<KeyMeta> {
-    const c = await this.requireUnlocked();
-    const stored = toStored(k);
-    const dup = c.keys.find((x) => sameAccount(x, stored));
-    if (dup) throw new Error(`This account is already imported as "${dup.name}"`);
-    assertNoSeedConflict(c.keys, stored);
-    c.keys.push(stored);
-    await this.persist();
-    return toMeta(stored);
+  /** Accounts are added one at a time: the check against the others takes a while, and none may slip in meanwhile. */
+  private addition<T>(add: (c: UnlockedCache, assertAllowed: (keys: StoredKey[], candidate: StoredKey) => Promise<void>) => Promise<T>): Promise<T> {
+    const run = this.additions.then(async () => {
+      const c = await this.requireUnlocked();
+      // A chain may claim a coin type no path can hold; it has no keys to compare.
+      const coinTypes = [...new Set([LEDGER_COIN_TYPE, ...(await this.coinTypes())])].filter((n) => n < 2 ** 31);
+      return add(c, async (keys, candidate) => {
+        await assertNoSeedConflict(keys, candidate, coinTypes);
+        // Locked or replaced by another wallet during the check.
+        if (this.cache !== c) throw new KeyringLockedError();
+      });
+    });
+    this.additions = run.catch(() => undefined);
+    return run;
+  }
+
+  addKey(k: NewKey): Promise<KeyMeta> {
+    return this.addition(async (c, assertAllowed) => {
+      const stored = toStored(k);
+      const dup = c.keys.find((x) => sameAccount(x, stored));
+      if (dup) throw new Error(`This account is already imported as "${dup.name}"`);
+      await assertAllowed(c.keys, stored);
+      c.keys.push(stored);
+      await this.persist();
+      return toMeta(stored);
+    });
   }
 
   /** Every account with its secret, for moving them to another device. Needs the password. */
@@ -482,30 +533,31 @@ export class Keyring {
   }
 
   /** Adds several accounts at once; ones already present are skipped, not errors. */
-  async importKeys(keys: NewKey[]): Promise<{ added: KeyMeta[]; skipped: number }> {
-    const c = await this.requireUnlocked();
-    const added: StoredKey[] = [];
-    let skipped = 0;
-    for (const k of keys) {
-      const stored = toStored(k);
-      const dup = [...c.keys, ...added].some((x) => sameAccount(x, stored));
-      if (dup) {
-        skipped++;
-        continue;
+  importKeys(keys: NewKey[]): Promise<{ added: KeyMeta[]; skipped: number }> {
+    return this.addition(async (c, assertAllowed) => {
+      const added: StoredKey[] = [];
+      let skipped = 0;
+      for (const k of keys) {
+        const stored = toStored(k);
+        const dup = [...c.keys, ...added].some((x) => sameAccount(x, stored));
+        if (dup) {
+          skipped++;
+          continue;
+        }
+        await assertAllowed([...c.keys, ...added], stored);
+        added.push(stored);
       }
-      assertNoSeedConflict([...c.keys, ...added], stored);
-      added.push(stored);
-    }
-    if (added.length) {
-      c.keys.push(...added);
-      try {
-        await this.persist();
-      } catch (e) {
-        c.keys = c.keys.filter((k) => !added.includes(k));
-        throw e;
+      if (added.length) {
+        c.keys.push(...added);
+        try {
+          await this.persist();
+        } catch (e) {
+          c.keys = c.keys.filter((k) => !added.includes(k));
+          throw e;
+        }
       }
-    }
-    return { added: added.map(toMeta), skipped };
+      return { added: added.map(toMeta), skipped };
+    });
   }
 
   async renameKey(id: string, name: string): Promise<void> {

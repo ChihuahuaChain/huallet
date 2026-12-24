@@ -70,7 +70,7 @@ export class UserRejectedError extends Error {
 
 export function createWalletCore(platform: Platform) {
   const { local, session } = platform;
-  const keyring = new Keyring(local, session);
+  const keyring = new Keyring(local, session, async () => (await allChains()).map((c) => c.bip44.coinType));
 
   async function readZustand<T>(name: string): Promise<{ state: T; version: number } | undefined> {
     const raw = await platform.readAppState(name);

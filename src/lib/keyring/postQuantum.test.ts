@@ -1,8 +1,10 @@
+import { Bip39, EnglishMnemonic, Secp256k1, Slip10, Slip10Curve, stringToPath } from "@cosmjs/crypto";
+import { toHex } from "@cosmjs/encoding";
 import { beforeEach, describe, expect, it } from "vitest";
 import { BUILTIN_CHAINS } from "../chains/builtin";
 import type { ChainInfo } from "../chains/types";
 import { memoryKV } from "../kv";
-import { Keyring, keySupportsChain, ML_DSA_65_FEATURE, PostQuantumKeyError, previewAddress } from "./keyring";
+import { hdPathFor, Keyring, keySupportsChain, ML_DSA_65_FEATURE, PostQuantumKeyError, previewAddress, type NewKey } from "./keyring";
 
 const ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const hub = BUILTIN_CHAINS.find((c) => c.chainId === "cosmoshub-4")!;
@@ -10,6 +12,13 @@ const pqHub: ChainInfo = { ...hub, features: [...(hub.features ?? []), ML_DSA_65
 const pqEvm: ChainInfo = { ...pqHub, chainId: "evm-1", features: [ML_DSA_65_FEATURE, "eth-key-sign"] };
 // simd v0.55.2: keys add --recover --key-type ml_dsa_65
 const SIMD_ADDRESS = "cosmos1lvscj0p3939wz8es7z3n9n566ugpcan7yqkyyl";
+
+/** The classic key of the phrase, as another wallet exports it or a Ledger shows it. */
+async function classicKey(index = 0, coinType = 118) {
+  const seed = await Bip39.mnemonicToSeed(new EnglishMnemonic(ABANDON));
+  const { privkey } = Slip10.derivePath(Slip10Curve.Secp256k1, seed, stringToPath(hdPathFor(coinType, 0, index)));
+  return { privkey: toHex(privkey), pubkey: toHex(Secp256k1.compressPubkey(Secp256k1.makeKeypair(privkey).pubkey)) };
+}
 
 describe("post-quantum accounts in the keyring", () => {
   let keyring: Keyring;
@@ -67,6 +76,66 @@ describe("post-quantum accounts in the keyring", () => {
       ]),
     ).rejects.toBeInstanceOf(PostQuantumKeyError);
     expect(await third.listKeys()).toHaveLength(1);
+  });
+
+  it("refuses the same key held as a private key or on a Ledger, in either order", async () => {
+    const { privkey, pubkey } = await classicKey();
+    const pq: NewKey = { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" };
+    const bare: NewKey[] = [
+      { name: "Raw", type: "privateKey", secret: `0x${privkey.toUpperCase()}` },
+      { name: "Nano", type: "ledger", secret: pubkey },
+    ];
+    for (const classic of bare) {
+      const first = new Keyring(memoryKV(), memoryKV());
+      await first.create("password-123", pq);
+      await expect(first.addKey(classic)).rejects.toThrow(/belongs to the recovery phrase and path of the post-quantum account "PQ"/);
+      expect(await first.listKeys()).toHaveLength(1);
+
+      const second = new Keyring(memoryKV(), memoryKV());
+      await second.create("password-123", classic);
+      await expect(second.addKey(pq)).rejects.toThrow(`already used by the classic account "${classic.name}"`);
+      expect(await second.listKeys()).toHaveLength(1);
+      // Another index has other keys.
+      await expect(second.addKey({ ...pq, hdIndex: 1 })).resolves.toMatchObject({ algo: "ml_dsa_65" });
+    }
+  });
+
+  it("compares keys at the coin type of every known chain", async () => {
+    const { privkey } = await classicKey(0, 330);
+    const raw: NewKey = { name: "Raw", type: "privateKey", secret: privkey };
+    const known = new Keyring(memoryKV(), memoryKV(), async () => [118, 330]);
+    await known.create("password-123", { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+    await expect(known.addKey(raw)).rejects.toBeInstanceOf(PostQuantumKeyError);
+    // On no chain of this wallet is that key the seed of the post-quantum account.
+    await keyring.create("password-123", { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+    await expect(keyring.addKey(raw)).resolves.toMatchObject({ name: "Raw" });
+  });
+
+  it("holds when both are added at the same moment", async () => {
+    const { privkey } = await classicKey();
+    await keyring.create("password-123", { name: "First", type: "privateKey", secret: "4f".repeat(32) });
+    const results = await Promise.allSettled([
+      keyring.addKey({ name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" }),
+      keyring.addKey({ name: "Raw", type: "privateKey", secret: privkey }),
+      keyring.addKey({ name: "Classic", type: "mnemonic", secret: ABANDON }),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected", "rejected"]);
+    expect((await keyring.listKeys()).map((k) => k.name)).toEqual(["First", "PQ"]);
+  });
+
+  it("does not add an account to a wallet locked during the check", async () => {
+    let lockNow = false;
+    const wallet: Keyring = new Keyring(memoryKV(), memoryKV(), async () => {
+      if (lockNow) await wallet.lock();
+      return [118, 2 ** 31];
+    });
+    await wallet.create("password-123", { name: "Raw", type: "privateKey", secret: "4f".repeat(32) });
+    lockNow = true;
+    await expect(wallet.addKey({ name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" })).rejects.toThrow(/locked/);
+    lockNow = false;
+    await wallet.unlock("password-123");
+    expect((await wallet.listKeys()).map((k) => k.name)).toEqual(["Raw"]);
+    await expect(wallet.addKey({ name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" })).resolves.toMatchObject({ name: "PQ" });
   });
 
   it("keeps a classic and a post-quantum account of one phrase apart on different paths", async () => {
