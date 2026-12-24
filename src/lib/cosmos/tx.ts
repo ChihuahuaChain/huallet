@@ -68,20 +68,32 @@ export const aminoTypes = new AminoTypes({
   },
 });
 
-function accountParser(any: Any): Account {
+/**
+ * The base account inside an account type cosmjs cannot read. Such types hold it in field 1, directly
+ * or one level down in a BaseVestingAccount; its own field 1 is the address, which ends the search.
+ */
+function innerBaseAccount(bytes: Uint8Array, depth = 0): BaseAccount | undefined {
+  const reader = new BinaryReader(bytes);
+  while (reader.pos < reader.len) {
+    const tag = reader.uint32();
+    if (tag !== 10) {
+      reader.skipType(tag & 7);
+      continue;
+    }
+    const first = reader.bytes();
+    if (/^[a-z0-9]+1[a-z0-9]{38,}$/.test(new TextDecoder().decode(first))) return BaseAccount.decode(bytes);
+    return depth < 2 ? innerBaseAccount(first, depth + 1) : undefined;
+  }
+  return undefined;
+}
+
+export function accountParser(any: Any): Account {
   try {
     return accountFromAny(any);
   } catch (e) {
-    const reader = new BinaryReader(any.value);
-    while (reader.pos < reader.len) {
-      const tag = reader.uint32();
-      if (tag >>> 3 === 1 && (tag & 7) === 2) {
-        const base = BaseAccount.decode(reader.bytes());
-        return { address: base.address, pubkey: null, accountNumber: base.accountNumber, sequence: Number(base.sequence) };
-      }
-      reader.skipType(tag & 7);
-    }
-    throw e;
+    const base = innerBaseAccount(any.value);
+    if (!base) throw e;
+    return { address: base.address, pubkey: null, accountNumber: base.accountNumber, sequence: Number(base.sequence) };
   }
 }
 
