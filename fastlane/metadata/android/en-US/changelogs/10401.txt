@@ -1,0 +1,2 @@
+- The launchpad is closed, so its tab is gone from Swap
+- Swaps on Chihuahua's pools and on Osmosis work as before
