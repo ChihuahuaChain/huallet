@@ -135,6 +135,7 @@ try {
   await tab.screenshot({ path: join(OUT, "pq-1-intro.png") });
   const intro = await text();
   if (/Available on:.*(Cosmos Hub|Chihuahua|Osmosis)/.test(intro)) throw new Error("A chain without ML-DSA-65 is listed as available");
+  if (!intro.includes("No Ledger can hold a post-quantum account")) throw new Error("Nothing about Ledger");
   if (!intro.includes("Recommended: a phrase that was never used before")) throw new Error("A new phrase is not recommended");
   const importPhrase = async (index) => {
     await click("Use a recovery phrase I already have");

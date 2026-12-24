@@ -1,4 +1,4 @@
-import { AlertTriangle, Eye, KeyRound, ShieldCheck, ShieldPlus } from "lucide-react";
+import { AlertTriangle, Eye, KeyRound, ShieldCheck, ShieldPlus, Usb } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { Alert, Button, CopyButton, Field, Input, PasswordInput, Tabs, Textarea, cx } from "@/components/ui";
 import { useT } from "@/i18n";
@@ -230,6 +230,9 @@ export function ImportSecret({ onNext, onBack, postQuantum, pointToPostQuantum }
       {pointToPostQuantum && !postQuantum && mode === "mnemonic" && <p className="text-xs text-muted">{t("pq.import.classicNote", { option: t("pq.choose") })}</p>}
       {postQuantum && (
         <>
+          <Alert tone="danger" icon={<Usb className="size-4 text-danger" />} title={t("pq.import.ledgerTitle")}>
+            {t("pq.import.ledgerBody")}
+          </Alert>
           <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />} title={t("pq.import.warnTitle")}>
             {t("pq.import.warnBody")}
           </Alert>

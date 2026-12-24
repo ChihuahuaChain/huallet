@@ -22,6 +22,11 @@ describe("post-quantum accounts while adding an account", () => {
     expect(renderToStaticMarkup(<ImportSecret onNext={noop} pointToPostQuantum postQuantum />)).not.toContain(CLASSIC_NOTE);
   });
 
+  it("warn against typing in the phrase of a Ledger", () => {
+    expect(renderToStaticMarkup(<ImportSecret onNext={noop} postQuantum />)).toContain("Never enter the recovery phrase of a Ledger here");
+    expect(renderToStaticMarkup(<ImportSecret onNext={noop} pointToPostQuantum />)).not.toContain("Never enter the recovery phrase of a Ledger here");
+  });
+
   it("are not mentioned by the classic import while they are not offered", () => {
     expect(renderToStaticMarkup(<ImportSecret onNext={noop} />)).not.toContain(CLASSIC_NOTE);
   });

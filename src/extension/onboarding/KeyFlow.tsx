@@ -165,7 +165,8 @@ export function KeyFlow({
               {t("pq.intro.noneBody")}
             </Alert>
           ))}
-          <Alert tone="warning">{t("pq.intro.limits")}</Alert>
+          <Alert tone="warning" icon={<Usb className="size-4 text-warning" />} title={t("pq.intro.ledgerTitle")}>{t("pq.intro.ledgerBody")}</Alert>
+          <p className="text-sm text-muted">{t("pq.intro.limits")}</p>
           <div className="grid gap-2">
             {!!pqChains?.length && (
               <>
