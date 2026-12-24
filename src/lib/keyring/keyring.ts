@@ -50,12 +50,21 @@ interface StoredKey extends KeyMeta {
   secret: string;
 }
 
+/**
+ * An account as written to storage. Huallet before 1.4.0 does not know `algo` and would make a
+ * classic account from `secret`, so a post-quantum phrase has a field of its own: after a downgrade
+ * that account just fails to open, while its entry is kept for the next upgrade.
+ */
+interface SavedKey extends StoredKey {
+  pqSecret?: string;
+}
+
 interface VaultPlaintext {
-  keys: StoredKey[];
+  keys: SavedKey[];
 }
 
 interface SessionState {
-  keys: StoredKey[];
+  keys: SavedKey[];
   kdf: KdfParams;
   aesKey: string;
 }
@@ -223,6 +232,18 @@ function toMeta(k: StoredKey): KeyMeta {
   };
 }
 
+function toSaved(k: StoredKey): SavedKey {
+  return k.algo ? { ...k, secret: "", pqSecret: k.secret } : k;
+}
+
+function fromSaved({ pqSecret, ...k }: SavedKey): StoredKey {
+  return pqSecret ? { ...k, secret: pqSecret } : k;
+}
+
+function vaultText(keys: StoredKey[]): string {
+  return JSON.stringify({ keys: keys.map(toSaved) } satisfies VaultPlaintext);
+}
+
 /** The same secret at the same path and key algorithm is the same account. */
 function sameAccount(a: StoredKey, b: StoredKey): boolean {
   return a.type === b.type && a.secret === b.secret && a.hdAccount === b.hdAccount && a.hdIndex === b.hdIndex && a.algo === b.algo;
@@ -339,7 +360,7 @@ export class Keyring {
       if (!s) return null;
       const aesKey = await importRawKey(s.aesKey);
       if (generation !== this.generation) return null;
-      this.cache ??= { keys: s.keys, kdf: s.kdf, aesKey };
+      this.cache ??= { keys: s.keys.map(fromSaved), kdf: s.kdf, aesKey };
       return this.cache;
     })().finally(() => {
       if (this.loading === loading) this.loading = null;
@@ -354,7 +375,7 @@ export class Keyring {
     const aesKey = await exportRawKey(c.aesKey);
     // Locked or re-keyed meanwhile: this snapshot must not put the session back.
     if (this.cache !== c) return;
-    await this.session.set(SESSION_KEY, { keys: c.keys, kdf: c.kdf, aesKey } satisfies SessionState);
+    await this.session.set(SESSION_KEY, { keys: c.keys.map(toSaved), kdf: c.kdf, aesKey } satisfies SessionState);
   }
 
   private async saveBackupState(keys: StoredKey[]) {
@@ -393,7 +414,7 @@ export class Keyring {
 
   private async persist() {
     const c = await this.requireUnlocked();
-    await this.local.set(VAULT_KEY, await encryptWithKey(c.aesKey, c.kdf, JSON.stringify({ keys: c.keys } satisfies VaultPlaintext)));
+    await this.local.set(VAULT_KEY, await encryptWithKey(c.aesKey, c.kdf, vaultText(c.keys)));
     await this.saveBackupState(c.keys);
     await this.saveSession();
   }
@@ -407,7 +428,7 @@ export class Keyring {
   async create(password: string, first: NewKey): Promise<KeyMeta> {
     if (await this.hasVault()) throw new Error("A wallet already exists on this device");
     const stored = toStored(first);
-    const { vault, key } = await encrypt(password, JSON.stringify({ keys: [stored] } satisfies VaultPlaintext), true);
+    const { vault, key } = await encrypt(password, vaultText([stored]), true);
     await this.local.set(VAULT_KEY, vault);
     await this.setUnlocked([stored], vault.kdf, key);
     return toMeta(stored);
@@ -445,12 +466,15 @@ export class Keyring {
       const vault = await this.local.get<EncryptedVault>(VAULT_KEY);
       if (!isEncryptedVault(vault)) throw new Error("No wallet found");
       const { plaintext, key } = await decrypt(password, vault, true);
-      const { keys } = JSON.parse(plaintext) as VaultPlaintext;
+      const saved = (JSON.parse(plaintext) as VaultPlaintext).keys;
+      const keys = saved.map(fromSaved);
       if (needsRehash(vault)) {
-        const fresh = await encrypt(password, plaintext, true);
+        const fresh = await encrypt(password, vaultText(keys), true);
         await this.local.set(VAULT_KEY, fresh.vault);
         await this.setUnlocked(keys, fresh.vault.kdf, fresh.key);
       } else {
+        // Written by a 1.4.0 development build, with the phrase where older versions read it.
+        if (saved.some((k) => k.algo && k.secret)) await this.local.set(VAULT_KEY, await encryptWithKey(key, vault.kdf, vaultText(keys)));
         await this.setUnlocked(keys, vault.kdf, key);
       }
     });
@@ -605,7 +629,7 @@ export class Keyring {
   async changePassword(oldPassword: string, newPassword: string): Promise<void> {
     const c = await this.requireUnlocked();
     await this.requirePassword(oldPassword);
-    const { vault, key } = await encrypt(newPassword, JSON.stringify({ keys: c.keys } satisfies VaultPlaintext), true);
+    const { vault, key } = await encrypt(newPassword, vaultText(c.keys), true);
     await this.local.set(VAULT_KEY, vault);
     await this.setUnlocked(c.keys, vault.kdf, key);
   }

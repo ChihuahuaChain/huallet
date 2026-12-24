@@ -1,9 +1,10 @@
 import { Bip39, EnglishMnemonic, Secp256k1, Slip10, Slip10Curve, stringToPath } from "@cosmjs/crypto";
 import { toHex } from "@cosmjs/encoding";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_CHAINS } from "../chains/builtin";
 import type { ChainInfo } from "../chains/types";
-import { memoryKV } from "../kv";
+import { decrypt, encryptWithKey, type EncryptedVault } from "../crypto/vault";
+import { memoryKV, type KV } from "../kv";
 import { hdPathFor, Keyring, keySupportsChain, ML_DSA_65_FEATURE, PostQuantumKeyError, previewAddress, type NewKey } from "./keyring";
 
 const ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -161,6 +162,59 @@ describe("post-quantum accounts in the keyring", () => {
     const [k] = await second.listKeys();
     expect(k.algo).toBe("ml_dsa_65");
     expect(await second.getAddress(k.id, pqHub)).toBe(SIMD_ADDRESS);
+  });
+
+  describe("in storage", () => {
+    const PASSWORD = "password-123";
+    const read = async (local: KV) => {
+      const { plaintext, key } = await decrypt(PASSWORD, (await local.get<EncryptedVault>("vault"))!);
+      return { keys: (JSON.parse(plaintext) as { keys: Record<string, unknown>[] }).keys, key };
+    };
+
+    it("keeps the phrase out of the field older versions derive from", async () => {
+      const local = memoryKV();
+      const session = memoryKV();
+      const wallet = new Keyring(local, session);
+      await wallet.create(PASSWORD, { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+      const classic = await wallet.addKey({ name: "Classic", type: "mnemonic", secret: ABANDON, hdIndex: 1 });
+      const expected = [{ name: "PQ", secret: "", pqSecret: ABANDON, algo: "ml_dsa_65" }, { name: "Classic", secret: ABANDON }];
+      expect((await read(local)).keys).toMatchObject(expected);
+      expect((await read(local)).keys[1]).not.toHaveProperty("pqSecret");
+      expect(((await session.get("session")) as { keys: unknown }).keys).toMatchObject(expected);
+
+      // Another process reads the session, a restart reads the vault, a new password rewrites it.
+      const resumed = new Keyring(local, session);
+      const [pq] = await resumed.listKeys();
+      expect(await resumed.revealSecret(pq.id, PASSWORD)).toBe(ABANDON);
+      expect(await resumed.getAddress(pq.id, pqHub)).toBe(SIMD_ADDRESS);
+      await resumed.changePassword(PASSWORD, "password-456");
+      const restarted = new Keyring(local, memoryKV());
+      await restarted.unlock("password-456");
+      expect(await restarted.getAddress(pq.id, pqHub)).toBe(SIMD_ADDRESS);
+      expect(await restarted.getAddress(classic.id, hub)).toMatch(/^cosmos1/);
+      expect(Object.keys(pq)).not.toContain("pqSecret");
+    });
+
+    it("moves the phrase of a development vault when it is unlocked", async () => {
+      const local = memoryKV();
+      const wallet = new Keyring(local, memoryKV());
+      const { id } = await wallet.create(PASSWORD, { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" });
+      const vault = (await local.get<EncryptedVault>("vault"))!;
+      const { keys, key } = await read(local);
+      const { pqSecret, ...old } = keys[0];
+      await local.set("vault", await encryptWithKey(key, vault.kdf, JSON.stringify({ keys: [{ ...old, secret: pqSecret }] })));
+
+      const later = new Keyring(local, memoryKV());
+      await later.unlock(PASSWORD);
+      expect(await later.getAddress(id, pqHub)).toBe(SIMD_ADDRESS);
+      expect((await read(local)).keys).toMatchObject([{ id, secret: "", pqSecret: ABANDON, algo: "ml_dsa_65" }]);
+
+      const again = new Keyring(local, memoryKV());
+      const set = vi.spyOn(local, "set");
+      await again.unlock(PASSWORD);
+      expect(set.mock.calls.map(([name]) => name)).not.toContain("vault");
+      expect(await again.getAddress(id, pqHub)).toBe(SIMD_ADDRESS);
+    });
   });
 
   it("needs a recovery phrase and a known algorithm", async () => {
