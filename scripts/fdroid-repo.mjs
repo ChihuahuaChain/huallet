@@ -25,6 +25,8 @@ const app = "wtf.chihuahua.huallet";
 cpSync(join(root, "store/fdroid/repo-metadata.yml"), join(dir, "metadata", `${app}.yml`));
 rmSync(join(dir, "metadata", app), { recursive: true, force: true });
 cpSync(join(root, "fastlane/metadata/android"), join(dir, "metadata", app), { recursive: true });
+// fdroid only adds screenshots, so a renamed or dropped one would stay listed.
+rmSync(join(dir, "repo", app), { recursive: true, force: true });
 cpSync(join(root, "extension-assets/icons/icon-128.png"), join(dir, "huallet.png"));
 cpSync(apk, join(dir, "repo", `huallet-android-${version}.apk`));
 
