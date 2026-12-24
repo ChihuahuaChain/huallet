@@ -149,8 +149,9 @@ export function VerifyMnemonic({ mnemonic, onVerified, onBack, onSkip }: { mnemo
   );
 }
 
-/** `postQuantum`: the phrase will back an ML-DSA-65 account, which takes no private key and must not share a path with a classic account. */
-export function ImportSecret({ onNext, onBack, postQuantum }: { onNext: (k: Omit<NewKey, "name">) => void; onBack?: () => void; postQuantum?: boolean }) {
+/** `postQuantum`: the phrase will back an ML-DSA-65 account, which takes no private key and must not share a path with a classic account.
+ *  `pointToPostQuantum`: the classic import names the other option, which has to be on offer. */
+export function ImportSecret({ onNext, onBack, postQuantum, pointToPostQuantum }: { onNext: (k: Omit<NewKey, "name">) => void; onBack?: () => void; postQuantum?: boolean; pointToPostQuantum?: boolean }) {
   const t = useT();
   const [mode, setMode] = useState<"mnemonic" | "privateKey">("mnemonic");
   const [value, setValue] = useState("");
@@ -226,14 +227,14 @@ export function ImportSecret({ onNext, onBack, postQuantum }: { onNext: (k: Omit
           )}
         </div>
       )}
-      {!postQuantum && mode === "mnemonic" && <p className="text-xs text-muted">{t("pq.import.classicNote", { option: t("pq.choose") })}</p>}
+      {pointToPostQuantum && !postQuantum && mode === "mnemonic" && <p className="text-xs text-muted">{t("pq.import.classicNote", { option: t("pq.choose") })}</p>}
       {postQuantum && (
         <>
           <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />} title={t("pq.import.warnTitle")}>
             {t("pq.import.warnBody")}
           </Alert>
           <label className="flex cursor-pointer items-start gap-3 text-sm">
-            <input type="checkbox" className="mt-0.5 size-4 accent-rust" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+            <input type="checkbox" className="mt-0.5 size-4 accent-fg" checked={ack} onChange={(e) => setAck(e.target.checked)} />
             <span>{t("pq.import.ack")}</span>
           </label>
         </>

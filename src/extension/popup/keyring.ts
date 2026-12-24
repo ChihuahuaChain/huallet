@@ -1,3 +1,4 @@
+import { BUILTIN_CHAINS, CHIHUAHUA_CHAIN_ID } from "@/lib/chains/builtin";
 import type { ExportedKey, ImportResult, KeyMeta, NewKey } from "@/lib/keyring/keyring";
 import { biometric } from "@/lib/biometric";
 import type { ChainInfo } from "@/lib/chains/types";
@@ -24,6 +25,11 @@ export const keyring = {
   revealSecret: (id: string, password: string) => bg<string>({ type: "revealSecret", id, password }),
   /** Ids of the given chains that accept post-quantum (ML-DSA-65) accounts. */
   mlDsa65Chains: (chains: ChainInfo[]) => bg<string[]>({ type: "mlDsa65Chains", chains }),
+  /**
+   * Whether Huallet offers post-quantum accounts yet: only once Chihuahua itself accepts them. It is
+   * asked of the built-in endpoints, so neither another chain nor an edited node brings the offer forward.
+   */
+  postQuantumOffered: async () => (await keyring.mlDsa65Chains(BUILTIN_CHAINS.filter((c) => c.chainId === CHIHUAHUA_CHAIN_ID))).length > 0,
   exportKeys: (password: string) => bg<ExportedKey[]>({ type: "exportKeys", password }),
   importKeys: (keys: NewKey[]) => after(bg<ImportResult>({ type: "importKeys", keys })),
   /** First run from a transfer: the wallet is created with the first account, the rest follow. */

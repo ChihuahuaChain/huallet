@@ -33,7 +33,16 @@ export function KeyFlow({
   const [transferred, setTransferred] = useState<NewKey[] | null>(null);
   const [finishOrigin, setFinishOrigin] = useState<"verify" | "import" | "ledger">("import");
   const canTransfer = !!onCompleteMany && canScanQr();
-  // A new post-quantum account is offered only once an enabled chain is found to accept it; restoring one always is.
+  // Post-quantum accounts stay out of sight until Chihuahua accepts them. From then on restoring one is always
+  // possible, and a new one is offered while an enabled chain accepts it.
+  const [pqOffered, setPqOffered] = useState(false);
+  useEffect(() => {
+    let stale = false;
+    void keyring.postQuantumOffered().then((ok) => !stale && setPqOffered(ok), () => {});
+    return () => {
+      stale = true;
+    };
+  }, []);
   const enabledChains = useEnabledChains();
   const [pqChains, setPqChains] = useState<string[] | null>(null);
   const [postQuantum, setPostQuantum] = useState(false);
@@ -115,23 +124,23 @@ export function KeyFlow({
             </div>
           </Card>
         </button>
-        <button
+        {pqOffered && <button
           onClick={() => {
             setPostQuantum(true);
             setStep("postQuantum");
           }}
           className="group text-left sm:col-span-2"
         >
-          <Card className="flex h-full items-center gap-4 p-5 transition-colors group-hover:border-rust">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-huahua-300 text-ink">
+          <Card className="flex h-full items-center gap-4 p-5 transition-colors group-hover:bg-surface-2">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-fill text-fg">
               <ShieldPlus className="size-5" />
             </div>
             <div>
-              <div className="font-display text-lg font-semibold">{t("pq.choose")}</div>
+              <div className="text-lg font-semibold">{t("pq.choose")}</div>
               <p className="mt-0.5 text-sm text-muted">{t("pq.chooseBody")}</p>
             </div>
           </Card>
-        </button>
+        </button>}
         {onCancel && (
           <button onClick={onCancel} className="text-sm text-muted hover:text-fg sm:col-span-2">
             {t("common.cancel")}
@@ -192,6 +201,7 @@ export function KeyFlow({
       )}
       {step === "import" && (
         <ImportSecret
+          pointToPostQuantum={pqOffered}
           postQuantum={postQuantum}
           onBack={backFromSecret}
           onNext={(k) => toFinish("import", k)}

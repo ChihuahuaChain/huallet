@@ -8,8 +8,8 @@ const CLASSIC_NOTE = "If this phrase belongs to a post-quantum account, go back 
 const noop = () => {};
 
 describe("post-quantum accounts while adding an account", () => {
-  it("are offered before any chain is known to accept them", () => {
-    expect(renderToStaticMarkup(<KeyFlow withPassword defaultName="Account 1" onComplete={async () => {}} />)).toContain("Post-quantum account");
+  it("are not offered before Chihuahua is known to accept them", () => {
+    expect(renderToStaticMarkup(<KeyFlow withPassword defaultName="Account 1" onComplete={async () => {}} />)).not.toContain("Post-quantum account");
   });
 
   it("have their phrase labelled where it is written down", () => {
@@ -18,7 +18,11 @@ describe("post-quantum accounts while adding an account", () => {
   });
 
   it("are pointed out in the classic import only", () => {
-    expect(renderToStaticMarkup(<ImportSecret onNext={noop} />)).toContain(CLASSIC_NOTE);
-    expect(renderToStaticMarkup(<ImportSecret onNext={noop} postQuantum />)).not.toContain(CLASSIC_NOTE);
+    expect(renderToStaticMarkup(<ImportSecret onNext={noop} pointToPostQuantum />)).toContain(CLASSIC_NOTE);
+    expect(renderToStaticMarkup(<ImportSecret onNext={noop} pointToPostQuantum postQuantum />)).not.toContain(CLASSIC_NOTE);
+  });
+
+  it("are not mentioned by the classic import while they are not offered", () => {
+    expect(renderToStaticMarkup(<ImportSecret onNext={noop} />)).not.toContain(CLASSIC_NOTE);
   });
 });

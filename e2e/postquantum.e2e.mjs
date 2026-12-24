@@ -1,7 +1,8 @@
 // Post-quantum account end to end, against a local Cosmos SDK >= 0.55 node:
 //   npm run build:ext && PQ_DEVNET_RPC=http://localhost:26657 PQ_DEVNET_REST=http://localhost:1317 node e2e/postquantum.e2e.mjs
 // The ML-DSA-65 account at m/44'/118'/0'/0/1 of the "abandon … about" phrase must hold some "stake".
-// PQ_DEVNET_DENOM and PQ_DEVNET_PREFIX adapt it to a node with another denom or address prefix.
+// PQ_DEVNET_DENOM, PQ_DEVNET_PREFIX and PQ_DEVNET_GAS_PRICE adapt it to a node with another denom, address prefix or
+// minimum gas price.
 import { fromBech32, toBech32 } from "@cosmjs/encoding";
 import puppeteer from "puppeteer-core";
 import { mkdirSync, mkdtempSync } from "node:fs";
@@ -18,6 +19,7 @@ const REST = process.env.PQ_DEVNET_REST ?? "http://localhost:1317";
 const ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const PREFIX = process.env.PQ_DEVNET_PREFIX ?? "cosmos";
 const DENOM = process.env.PQ_DEVNET_DENOM ?? "stake";
+const GAS_PRICE = Number(process.env.PQ_DEVNET_GAS_PRICE ?? 0.01);
 const onDevnet = (address) => toBech32(PREFIX, fromBech32(address).data);
 const PQ_ADDRESS = onDevnet("cosmos162r3n9azcczk2w4kqujnfjswdfq30qxt5jmdc5"); // address index 1
 const CLASSIC_ADDRESS = onDevnet("cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4");
@@ -37,7 +39,7 @@ const devnet = {
     [["bech32PrefixAccAddr", ""], ["bech32PrefixAccPub", "pub"], ["bech32PrefixValAddr", "valoper"], ["bech32PrefixValPub", "valoperpub"], ["bech32PrefixConsAddr", "valcons"], ["bech32PrefixConsPub", "valconspub"]].map(([k, s]) => [k, PREFIX + s]),
   ),
   currencies: [stake],
-  feeCurrencies: [{ ...stake, gasPriceStep: { low: 0.01, average: 0.02, high: 0.03 } }],
+  feeCurrencies: [{ ...stake, gasPriceStep: { low: GAS_PRICE, average: GAS_PRICE * 2, high: GAS_PRICE * 3 } }],
   stakeCurrency: stake,
   features: ["ml-dsa-65"], // ignored on purpose: support has to be detected
   isTestnet: true,
@@ -79,7 +81,34 @@ try {
   const created = await tab.evaluate((m, p) => chrome.runtime.sendMessage({ type: "create", password: p, key: { name: "Classic", type: "mnemonic", secret: m, backedUp: true } }), ABANDON, PASSWORD);
   if (!created.ok) throw new Error("create failed: " + created.error);
 
-  // Without a chain that accepts them, a post-quantum account can be restored but not created.
+  // While Chihuahua does not accept them there is no trace of post-quantum accounts, even with a chain that does.
+  const enable = (ids) => tab.evaluate(async (chain, ids) => {
+    const raw = (await chrome.storage.local.get("huallet:chains"))["huallet:chains"];
+    const st = raw ? JSON.parse(raw) : { state: {}, version: 1 };
+    st.state.customChains = [chain];
+    st.state.enabledChainIds = ids;
+    st.state.selectedChainId = ids.at(-1);
+    await chrome.storage.local.set({ "huallet:chains": JSON.stringify(st) });
+  }, devnet, ids);
+  const chihuahuaAccepts = (ok) => tab.evaluate(async (ok) => {
+    const key = "huallet:ml-dsa-65-support";
+    const cache = (await chrome.storage.local.get(key))[key] ?? {};
+    cache["chihuahua-1|https://api.chihuahua.wtf"] = { ok, at: Date.now() };
+    await chrome.storage.local.set({ [key]: cache });
+  }, ok);
+  await enable(["chihuahua-1", "cosmoshub-4", "osmosis-1", chainId]);
+  await chihuahuaAccepts(false);
+  await open("/accounts/add");
+  await waitText("Import a wallet");
+  await sleep(3000);
+  if (/post-quantum/i.test(await text())) throw new Error("Offered before Chihuahua accepts it");
+  await click("Import a wallet");
+  if (/post-quantum/i.test(await text())) throw new Error("The classic import mentions an option that is not offered");
+  log("not offered while Chihuahua does not accept ML-DSA-65, whatever other chains do");
+
+  // Chihuahua accepts them but no enabled chain does: an account can be restored but not created.
+  await enable(["cosmoshub-4", "osmosis-1"]);
+  await chihuahuaAccepts(true);
   await open("/accounts/add");
   await waitText("Post-quantum account");
   await click("Post-quantum account");
@@ -96,14 +125,7 @@ try {
   await waitText('go back and choose "Post-quantum account"');
   log("the classic import points to the post-quantum one");
 
-  await tab.evaluate(async (chain) => {
-    const raw = (await chrome.storage.local.get("huallet:chains"))["huallet:chains"];
-    const st = raw ? JSON.parse(raw) : { state: {}, version: 1 };
-    st.state.customChains = [chain];
-    st.state.enabledChainIds = ["chihuahua-1", "cosmoshub-4", "osmosis-1", chain.chainId];
-    st.state.selectedChainId = chain.chainId;
-    await chrome.storage.local.set({ "huallet:chains": JSON.stringify(st) });
-  }, devnet);
+  await enable(["cosmoshub-4", "osmosis-1", chainId]);
   await open("/accounts/add");
   await waitText("Post-quantum account");
   await click("Post-quantum account");
@@ -152,7 +174,7 @@ try {
   await tab.screenshot({ path: join(OUT, "pq-2-dashboard.png") });
   const dash = await text();
   if (/Ledger/.test(dash)) throw new Error("The dashboard mentions Ledger for a post-quantum account");
-  if (!/No address with this post-quantum account: Chihuahua, Cosmos Hub, Osmosis/.test(dash)) throw new Error("Chains without ML-DSA-65 are not explained");
+  if (!/No address with this post-quantum account: Cosmos Hub, Osmosis/.test(dash)) throw new Error("Chains without ML-DSA-65 are not explained");
   log("dashboard:", dash.match(/STAKE\s+PQ Devnet\s+[\d.,]+/)?.[0].replace(/\s+/g, " "), "| other chains explained");
 
   const account = await tab.evaluate(async (chain) => {
@@ -191,7 +213,7 @@ try {
   await tab.waitForSelector(`input[placeholder="${PREFIX}1…"]`, { timeout: 15000 });
   await sleep(3000);
   await tab.type(`input[placeholder="${PREFIX}1…"]`, CLASSIC_ADDRESS);
-  await tab.type('input[placeholder="0.00"]', "1.5");
+  await tab.type('input[inputmode="decimal"]', "1.5");
   await click("Continue");
   await tab.waitForFunction(() => /Gas limit/.test(document.querySelector("[role=dialog]")?.innerText ?? ""), { timeout: 60000, polling: 500 });
   await sleep(1000);
