@@ -1,11 +1,8 @@
 import type { EncodeObject } from "@cosmjs/proto-signing";
-import { toUtf8 } from "@cosmjs/encoding";
-import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx";
 import type { ChainInfo } from "../chains/types";
-import { restGet, wasmSmartQuery, getBalances } from "../cosmos/rest";
+import { restGet, getBalances } from "../cosmos/rest";
 
 export const HUAHUA = "uhuahua";
-export const HUAHUASWAP_FACTORY = "chihuahua1sj9verkuk8aa9jrngnpwup6zjht4vwngjlpemnt9w38ccp0qnlcswvsuzc";
 export const DIRECT_SWAP_TYPE_URL = "/liquidity.v1beta1.MsgDirectSwap";
 
 const ONE = 10n ** 18n;
@@ -24,24 +21,6 @@ export interface DexParams {
   swapFeeRate: bigint;
   maxOrderRatio: bigint;
   circuitBreaker: boolean;
-}
-
-export interface LaunchpadToken {
-  name: string;
-  subdenom: string;
-  denom: string;
-  description: string;
-  creator: string;
-  curve: string;
-  completed: boolean;
-  createdAt: number;
-}
-
-export interface CurveState {
-  sold: bigint;
-  collected: bigint;
-  completed: boolean;
-  price: string;
 }
 
 export function parseDec(s: string): bigint {
@@ -102,63 +81,6 @@ export async function fetchDexParams(chain: ChainInfo): Promise<DexParams> {
     maxOrderRatio: parseDec(r.params.max_order_amount_ratio),
     circuitBreaker: !!r.params.circuit_breaker_enabled,
   };
-}
-
-export async function fetchLaunchpadTokens(chain: ChainInfo): Promise<LaunchpadToken[]> {
-  const out: LaunchpadToken[] = [];
-  let start: string | undefined;
-  for (let i = 0; i < 40; i++) {
-    const r = await wasmSmartQuery<{
-      tokens: Array<{
-        name: string;
-        subdenom: string;
-        denom: string;
-        description: string;
-        creator: string;
-        bonding_curve_address: string;
-        completed: boolean;
-        created_at: number;
-      }>;
-    }>(chain, HUAHUASWAP_FACTORY, { get_tokens_with_pagination: { limit: 50, ...(start ? { start_after: start } : {}) } });
-    for (const t of r.tokens) {
-      out.push({
-        name: t.name,
-        subdenom: t.subdenom,
-        denom: t.denom,
-        description: t.description,
-        creator: t.creator,
-        curve: t.bonding_curve_address,
-        completed: t.completed,
-        createdAt: t.created_at,
-      });
-    }
-    if (r.tokens.length < 50) break;
-    start = r.tokens[r.tokens.length - 1].subdenom;
-  }
-  return out;
-}
-
-export async function fetchCurveState(chain: ChainInfo, curve: string): Promise<CurveState> {
-  const r = await wasmSmartQuery<{ sold: { amount: string }; collected: { amount: string }; completed: boolean; price: { amount: string } }>(
-    chain,
-    curve,
-    { curve_state: {} },
-  );
-  return { sold: BigInt(r.sold.amount), collected: BigInt(r.collected.amount), completed: r.completed, price: r.price.amount };
-}
-
-export async function quoteCurveBuy(chain: ChainInfo, curve: string, huahuaAmount: bigint): Promise<bigint> {
-  const r = await wasmSmartQuery<{ amount: string }>(chain, curve, {
-    calculate_buy_amount: { token_amount: { denom: HUAHUA, amount: huahuaAmount.toString() } },
-  });
-  return BigInt(r.amount);
-}
-
-export async function quoteCurveSell(chain: ChainInfo, curve: string, denom: string, tokenAmount: bigint): Promise<bigint> {
-  const r = await wasmSmartQuery<{ amount: string }>(chain, curve, {
-    calculate_sell_amount: { token_amount: { denom, amount: tokenAmount.toString() } },
-  });
-  return BigInt(r.amount);
 }
 
 export interface PoolQuote {
@@ -281,28 +203,4 @@ export function swapMsgs(route: SwapRoute, sender: string, params: DexParams): E
       orderPrice: orderPriceFor(q, minPerHop[i], params).toString(),
     } satisfies DirectSwapValue,
   }));
-}
-
-export function curveBuyMsg(sender: string, curve: string, huahuaAmount: bigint): EncodeObject {
-  return {
-    typeUrl: "/cosmwasm.wasm.v1.MsgExecuteContract",
-    value: MsgExecuteContract.fromPartial({
-      sender,
-      contract: curve,
-      msg: toUtf8(JSON.stringify({ buy: {} })),
-      funds: [{ denom: HUAHUA, amount: huahuaAmount.toString() }],
-    }),
-  };
-}
-
-export function curveSellMsg(sender: string, curve: string, denom: string, tokenAmount: bigint): EncodeObject {
-  return {
-    typeUrl: "/cosmwasm.wasm.v1.MsgExecuteContract",
-    value: MsgExecuteContract.fromPartial({
-      sender,
-      contract: curve,
-      msg: toUtf8(JSON.stringify({ sell: {} })),
-      funds: [{ denom, amount: tokenAmount.toString() }],
-    }),
-  };
 }

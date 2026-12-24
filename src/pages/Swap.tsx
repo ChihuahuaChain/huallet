@@ -1,17 +1,17 @@
-import { AlertTriangle, ArrowDown, ChevronDown, Info, Rocket, Search, Settings2, ShieldQuestion } from "lucide-react";
+import { AlertTriangle, ArrowDown, ChevronDown, Rocket, Search, Settings2, ShieldQuestion } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { Amount } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
 import { requestTx } from "@/components/TxModal";
-import { Alert, Badge, Button, Card, EmptyState, Input, Modal, Skeleton, Spinner, Tabs, TokenIcon, amountTextSize, cx } from "@/components/ui";
+import { Alert, Badge, Button, Card, EmptyState, Input, Modal, Skeleton, Tabs, TokenIcon, amountTextSize, cx } from "@/components/ui";
 import { useAddress, useBalances } from "@/hooks/queries";
-import { useCurveQuote, useCurveState, useDexAssets, useDexParams, useDexPools, useLaunchpadTokens } from "@/hooks/useDex";
+import { useDexAssets, useDexParams, useDexPools } from "@/hooks/useDex";
 import { useLocale, useT } from "@/i18n";
 import { markedSymbol, type ResolvedAsset } from "@/lib/assets";
 import { CHIHUAHUA_CHAIN_ID } from "@/lib/chains/builtin";
 import type { ChainInfo } from "@/lib/chains/types";
 import { OSMOSIS_CHAIN_ID } from "@/lib/dex/osmosis";
-import { curveBuyMsg, curveSellMsg, HUAHUA, routeSwap, swapMsgs, type LaunchpadToken } from "@/lib/dex/huahuaswap";
+import { HUAHUA, routeSwap, swapMsgs } from "@/lib/dex/pools";
 import { formatAmount, formatPercent, fromBaseUnits, shortAddress, toBaseUnits } from "@/lib/format";
 import { useAllChains, useChainsStore, useSelectedChain } from "@/state/chains";
 import { useFeeReserve } from "./Send";
@@ -147,7 +147,7 @@ export function SwapPage() {
   const osmosis = all.find((c) => c.chainId === OSMOSIS_CHAIN_ID);
   const selectChain = useChainsStore((s) => s.selectChain);
   const setEnabled = useChainsStore((s) => s.setEnabled);
-  const [tab, setTab] = useState<"swap" | "launchpad" | "osmosis">(chain.chainId === OSMOSIS_CHAIN_ID ? "osmosis" : "swap");
+  const [tab, setTab] = useState<"swap" | "osmosis">(chain.chainId === OSMOSIS_CHAIN_ID ? "osmosis" : "swap");
   const switchTo = (chainId: string) => {
     setEnabled(chainId, true);
     selectChain(chainId);
@@ -160,7 +160,6 @@ export function SwapPage() {
       onChange={setTab}
       items={[
         { value: "swap", label: t("swap.tab.swap") },
-        { value: "launchpad", label: t("swap.tab.launchpad") },
         ...(osmosis ? [{ value: "osmosis" as const, label: t("swap.tab.osmosis") }] : []),
       ]}
     />
@@ -183,10 +182,8 @@ export function SwapPage() {
         </Card>
       ) : tab === "osmosis" ? (
         <OsmosisSwapPanel chain={chain} />
-      ) : tab === "swap" ? (
-        <SwapPanel chain={chain} />
       ) : (
-        <LaunchpadPanel chain={chain} />
+        <SwapPanel chain={chain} />
       )}
     </div>
   );
@@ -373,150 +370,6 @@ function SwapPanel({ chain }: { chain: ChainInfo }) {
           setAmount("");
         }}
       />
-    </Card>
-  );
-}
-
-function LaunchpadPanel({ chain }: { chain: ChainInfo }) {
-  const t = useT();
-  const tokens = useLaunchpadTokens(chain);
-  const [q, setQ] = useState("");
-  const [selected, setSelected] = useState<LaunchpadToken | null>(null);
-  const live = (tokens.data ?? []).filter((x) => !x.completed).sort((a, b) => b.createdAt - a.createdAt);
-  const list = live.filter((x) => {
-    const s = q.trim().toLowerCase();
-    return !s || x.name.toLowerCase().includes(s) || x.subdenom.toLowerCase().includes(s);
-  });
-  const visible = list.slice(0, 40);
-  const assets = useDexAssets(chain, visible.map((x) => x.denom)).data ?? {};
-
-  if (selected) return <CurveTrade chain={chain} token={selected} asset={assets[selected.denom]} onBack={() => setSelected(null)} />;
-
-  return (
-    <Card className="p-5 sm:p-6">
-      <Alert tone="info" icon={<Info className="size-4 text-muted" />} title={t("launchpad.whatTitle")}>
-        {t("launchpad.whatBody")}
-      </Alert>
-      <div className="mt-4">
-        <Input placeholder={t("launchpad.search")} value={q} onChange={(e) => setQ(e.target.value)} right={<Search className="mr-2 size-4 text-muted" />} />
-      </div>
-      <div className="mt-3 divide-y divide-line">
-        {tokens.isLoading && [0, 1, 2].map((i) => <Skeleton key={i} className="my-2 h-12" />)}
-        {tokens.isError && <p className="py-4 text-sm text-danger">{t("common.loadError")}</p>}
-        {!tokens.isLoading && list.length === 0 && <EmptyState title={t("launchpad.empty")} />}
-        {visible.map((x) => {
-          const a = assets[x.denom];
-          return (
-            <button key={x.denom} onClick={() => setSelected(x)} className="flex w-full items-center gap-3 px-1 py-3 text-left hover:bg-surface-2">
-              <TokenIcon src={a?.coinImageUrl} symbol={a?.coinDenom ?? x.subdenom} size={36} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 font-semibold">
-                  <span className="truncate">{x.name}</span>
-                  <Badge>{(a?.coinDenom ?? x.subdenom).toUpperCase()}</Badge>
-                </div>
-                <div className="truncate text-xs text-muted">{x.description}</div>
-              </div>
-            </button>
-          );
-        })}
-        {list.length > visible.length && <p className="pt-3 text-center text-xs text-muted">{t("launchpad.more", { n: list.length - visible.length })}</p>}
-      </div>
-    </Card>
-  );
-}
-
-function CurveTrade({ chain, token, asset, onBack }: { chain: ChainInfo; token: LaunchpadToken; asset?: ResolvedAsset; onBack: () => void }) {
-  const t = useT();
-  const locale = useLocale();
-  const address = useAddress(chain);
-  const balancesQ = useBalances(chain, address);
-  const state = useCurveState(chain, token.curve);
-  const [side, setSide] = useState<"buy" | "sell">("buy");
-  const [amount, setAmount] = useState("");
-  const decimals = asset?.coinDecimals ?? 6;
-  const symbol = (asset?.coinDenom ?? token.subdenom).toUpperCase();
-  const payDecimals = side === "buy" ? 6 : decimals;
-  const parsed = parseAmount(amount, payDecimals);
-  const quote = useCurveQuote(chain, token.curve, side, side === "buy" ? HUAHUA : token.denom, parsed.value);
-  const bal = (d: string) => balancesQ.data?.find((b) => b.denom === d)?.amount ?? 0n;
-  const payBalance = side === "buy" ? bal(HUAHUA) : bal(token.denom);
-  const reserve = useFeeReserve(chain, side === "buy" ? HUAHUA : undefined);
-  const max = payBalance > reserve ? payBalance - reserve : 0n;
-
-  let error = "";
-  if (parsed.error) error = t("swap.error.amount");
-  else if (parsed.value !== null && parsed.value > payBalance) error = t("send.error.exceeds");
-  else if (state.data?.completed) error = t("launchpad.graduated");
-  else if (quote.isError) error = t("launchpad.quoteError");
-  const valid = !!address && !!parsed.value && parsed.value > 0n && !error && !!quote.data && quote.data > 0n;
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!valid || !address || !parsed.value) return;
-    requestTx({
-      chain,
-      title: side === "buy" ? t("launchpad.buyTitle", { symbol }) : t("launchpad.sellTitle", { symbol }),
-      msgs: [side === "buy" ? curveBuyMsg(address, token.curve, parsed.value) : curveSellMsg(address, token.curve, token.denom, parsed.value)],
-      denomInfo: { [HUAHUA]: { symbol: "HUAHUA", decimals: 6 }, [token.denom]: { symbol, decimals } },
-      onSuccess: () => setAmount(""),
-    });
-  };
-
-  return (
-    <Card className="p-5 sm:p-6">
-      <button onClick={onBack} className="mb-4 text-sm text-muted hover:text-fg">← {t("swap.tab.launchpad")}</button>
-      <div className="flex items-center gap-3">
-        <TokenIcon src={asset?.coinImageUrl} symbol={symbol} size={48} />
-        <div className="min-w-0">
-          <div className="text-xl font-semibold">{token.name}</div>
-          <div className="text-sm text-muted">{symbol}</div>
-        </div>
-      </div>
-      {token.description && <p className="mt-3 text-sm text-muted">{token.description}</p>}
-      <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-        <div className="rounded-xl bg-surface-2 p-3">
-          <div className="text-xs text-muted">{t("launchpad.collected")}</div>
-          {state.data ? <Amount amount={state.data.collected} decimals={6} symbol="HUAHUA" className="font-semibold" /> : <Spinner className="size-4" />}
-        </div>
-        <div className="rounded-xl bg-surface-2 p-3">
-          <div className="text-xs text-muted">{t("launchpad.yourBalance")}</div>
-          <Amount amount={bal(token.denom)} decimals={decimals} symbol={symbol} className="font-semibold" />
-        </div>
-      </div>
-
-      <form onSubmit={submit} className="mt-5 space-y-3">
-        <Tabs value={side} onChange={(s) => { setSide(s); setAmount(""); }} items={[{ value: "buy", label: t("launchpad.buy") }, { value: "sell", label: t("launchpad.sell") }]} />
-        <div className="rounded-[1.125rem] bg-surface-2 p-4">
-          <div className="flex items-center justify-between text-xs text-muted">
-            <span>{t("swap.youPay")}</span>
-            <button type="button" onClick={() => setAmount(fromBaseUnits(max, payDecimals))} className="hover:text-fg">
-              {t("send.available")}: <Amount amount={payBalance} decimals={payDecimals} /> · <span className="font-semibold text-fg">{t("common.max")}</span>
-            </button>
-          </div>
-          <div className="mt-2 flex items-center gap-3">
-            <input
-              inputMode="decimal"
-              placeholder="0"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(",", "."))}
-              className={cx("tabular min-w-0 flex-1 bg-transparent font-semibold outline-none placeholder:text-muted/50", amountTextSize(amount))}
-              aria-label={t("swap.youPay")}
-            />
-            <span className="font-semibold">{side === "buy" ? "HUAHUA" : symbol}</span>
-          </div>
-        </div>
-        <div className="flex items-center justify-between rounded-xl px-1 text-sm">
-          <span className="text-muted">{t("launchpad.estimated")}</span>
-          <span className="tabular font-semibold">
-            {quote.isFetching && !quote.data ? <Spinner className="size-4" /> : quote.data ? `${formatAmount(quote.data, side === "buy" ? decimals : 6, { locale })} ${side === "buy" ? symbol : "HUAHUA"}` : "—"}
-          </span>
-        </div>
-        <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />}>{t("launchpad.noSlippageProtection")}</Alert>
-        {error && <p className="text-sm text-danger">{error}</p>}
-        <Button type="submit" size="lg" block disabled={!valid}>
-          {side === "buy" ? t("launchpad.buy") : t("launchpad.sell")}
-        </Button>
-      </form>
     </Card>
   );
 }

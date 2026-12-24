@@ -24,7 +24,7 @@ import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx";
 import type { ChainInfo, FeeCurrency } from "../chains/types";
 import { feeCurrencyOf } from "../chains/types";
 import { fromBaseUnits, toBaseUnits } from "../format";
-import { DIRECT_SWAP_TYPE_URL } from "../dex/huahuaswap";
+import { DIRECT_SWAP_TYPE_URL } from "../dex/pools";
 import { directSwapAminoConverter, MsgDirectSwap } from "../dex/msgDirectSwap";
 import {
   MsgSplitRouteSwapExactAmountIn,

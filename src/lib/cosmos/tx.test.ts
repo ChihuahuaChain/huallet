@@ -14,7 +14,7 @@ import {
   PermanentLockedAccount,
 } from "cosmjs-types/cosmos/vesting/v1beta1/vesting";
 import { BUILTIN_CHAINS } from "../chains/builtin";
-import { DIRECT_SWAP_TYPE_URL } from "../dex/huahuaswap";
+import { DIRECT_SWAP_TYPE_URL } from "../dex/pools";
 import { accountParser, aminoSignExtras, aminoTypes, computeFee, directSignExtras, isGasOutlier, msg, msgsToJson, reservedFee, summarize, summarizeAmino } from "./tx";
 
 const execute = (msg: Uint8Array, funds: Array<{ denom: string; amount: string }> = []) => ({

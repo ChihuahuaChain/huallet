@@ -11,7 +11,7 @@ import {
   orderPriceFor,
   type DexParams,
   type PoolState,
-} from "./huahuaswap";
+} from "./pools";
 import { MsgDirectSwap } from "./msgDirectSwap";
 
 const BEER = "factory/chihuahua1sj9verkuk8aa9jrngnpwup6zjht4vwngjlpemnt9w38ccp0qnlcswvsuzc/beer";

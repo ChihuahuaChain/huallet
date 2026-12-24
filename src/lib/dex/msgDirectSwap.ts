@@ -1,7 +1,7 @@
 import { BinaryReader, BinaryWriter } from "cosmjs-types/binary";
 import { Coin } from "cosmjs-types/cosmos/base/v1beta1/coin";
 import type { AminoConverter } from "@cosmjs/stargate";
-import { DIRECT_SWAP_TYPE_URL, type DirectSwapValue } from "./huahuaswap";
+import { DIRECT_SWAP_TYPE_URL, type DirectSwapValue } from "./pools";
 
 export const MsgDirectSwap = {
   typeUrl: DIRECT_SWAP_TYPE_URL,
