@@ -56,6 +56,26 @@ describe("ML-DSA-65 chain support", () => {
     expect(await support.supports({ ...hub, rest: "https://other.example" })).toBe(false);
   });
 
+  it("keeps a chain that was found to support it while its nodes are unreachable", async () => {
+    let time = 0;
+    let answer: boolean | Error = true;
+    const support = createMlDsa65Support(memoryKV(), async () => {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }, () => time);
+    expect(await support.supports(hub)).toBe(true);
+    time += 8 * 24 * 60 * 60_000;
+    answer = new Error("offline");
+    expect(await support.supports(hub)).toBe(true);
+    // Only a real answer changes it, and other endpoints start from nothing.
+    expect(await support.supports({ ...hub, rest: "https://other.example" })).toBe(false);
+    answer = false;
+    expect(await support.supports(hub)).toBe(false);
+    answer = new Error("offline");
+    time += 11 * 60_000;
+    expect(await support.supports(hub)).toBe(false);
+  });
+
   it("asks once for concurrent callers", async () => {
     const detect = vi.fn(async () => true);
     const support = createMlDsa65Support(memoryKV(), detect);

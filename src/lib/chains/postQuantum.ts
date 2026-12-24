@@ -46,8 +46,8 @@ export function createMlDsa65Support(local: KV, detect: (chain: ChainInfo) => Pr
         try {
           ok = await detect(chain);
         } catch {
-          // Unreachable: not supported for now, and asked again next time.
-          return false;
+          // Unreachable: the last answer stands, since support is never withdrawn, and it is asked again next time.
+          return hit?.ok ?? false;
         }
         const cache = (await local.get<Cache>(CACHE_KEY)) ?? {};
         cache[id] = { ok, at: now() };
