@@ -1,5 +1,5 @@
 import { unwrapStakingMsg } from "@/lib/cosmos/msgEpoching";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Coins, ExternalLink, Gift, History, Landmark, Repeat, Undo2, Zap, Rocket } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Coins, Gift, History, Landmark, Repeat, Undo2, Zap, Rocket } from "lucide-react";
 import { PageHeader } from "@/components/layout/AppShell";
 import { Amount } from "@/components/Amount";
 import { Badge, Card, EmptyState, Skeleton } from "@/components/ui";
@@ -95,7 +95,7 @@ function TxRow({ tx, chain, me }: { tx: TxResponse; chain: ChainInfo; me: string
       {...(url ? { href: url, target: "_blank", rel: "noopener noreferrer" } : {})}
       className="group flex items-center gap-3 rounded-xl px-3 py-3 hover:bg-surface-2"
     >
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-huahua-300/40 text-ink dark:text-huahua-100">
+      <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-fill">
         <Icon className="size-5" />
       </div>
       <div className="min-w-0 flex-1">
@@ -104,20 +104,21 @@ function TxRow({ tx, chain, me }: { tx: TxResponse; chain: ChainInfo; me: string
           {row.count > 1 && <Badge>+{row.count - 1}</Badge>}
           {tx.code !== 0 && <Badge tone="danger">{t("history.failed")}</Badge>}
         </div>
-        <div className="truncate text-xs text-muted">
-          {row.counterparty && <span className="font-mono">{row.counterparty.length > 24 ? shortAddress(row.counterparty) : row.counterparty} · </span>}
-          {formatDateTime(tx.timestamp, locale)}
-        </div>
+        {row.counterparty && (
+          <div className="truncate text-[13px] text-muted">{row.counterparty.length > 24 ? shortAddress(row.counterparty, 9, 4) : row.counterparty}</div>
+        )}
       </div>
-      {row.coin && (
-        <Amount
-          amount={row.coin.amount}
-          decimals={cur?.coinDecimals ?? 0}
-          symbol={cur?.coinDenom ?? shortAddress(row.coin.denom, 6, 4)}
-          className={row.kind === "receive" ? "font-semibold text-success" : "font-semibold"}
-        />
-      )}
-      {url && <ExternalLink className="size-4 text-muted opacity-0 group-hover:opacity-100" />}
+      <div className="shrink-0 text-right">
+        {row.coin && (
+          <Amount
+            amount={row.coin.amount}
+            decimals={cur?.coinDecimals ?? 0}
+            symbol={cur?.coinDenom ?? shortAddress(row.coin.denom, 6, 4)}
+            className={row.kind === "receive" ? "font-semibold text-success" : "font-semibold"}
+          />
+        )}
+        <div className="text-[13px] text-muted">{formatDateTime(tx.timestamp, locale)}</div>
+      </div>
     </Wrapper>
   );
 }
@@ -130,7 +131,7 @@ export function HistoryPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t("history.title")} subtitle={t("history.subtitle", { chain: chain.chainName })} />
-      <Card className="p-2">
+      <Card className="p-1">
         {txs.isLoading && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="m-3 h-12" />)}
         {txs.isError && <p className="p-4 text-sm text-danger">{t("history.error")}</p>}
         {txs.data?.length === 0 && <EmptyState icon={<History className="size-8" />} title={t("history.empty")}>{t("history.emptyBody")}</EmptyState>}

@@ -179,7 +179,7 @@ function NymStakeInner({ chain }: { chain: ChainInfo }) {
           <Amount amount={totalDelegated} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="mt-1 block truncate text-2xl font-semibold" />
           <Fiat value={fiat(totalDelegated)} className="text-sm text-muted" />
         </Card>
-        <Card className="bg-huahua-300/25 p-5 dark:bg-surface">
+        <Card className="p-5">
           <div className="text-sm text-muted">{t("stake.rewards")}</div>
           <Amount amount={totalRewards} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="mt-1 block truncate text-2xl font-semibold" />
           <Fiat value={fiat(totalRewards)} className="text-sm text-muted" />

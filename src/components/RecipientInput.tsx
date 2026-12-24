@@ -1,5 +1,5 @@
 import { BookUser } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ChangeEvent, type ReactNode } from "react";
 import { useT } from "@/i18n";
 import { checkAddress } from "@/lib/address";
 import type { ChainInfo } from "@/lib/chains/types";
@@ -7,7 +7,7 @@ import { dogtagsContract, isAliasFormat, resolveAlias, reverseLookup } from "@/l
 import { shortAddress } from "@/lib/format";
 import { useAddressBook } from "@/state/addressBook";
 import { useAllChains } from "@/state/chains";
-import { Field, Input, Modal, Monogram, EmptyState } from "./ui";
+import { EmptyState, Field, FormRow, Input, Modal, Monogram, bareInput, cx } from "./ui";
 
 export interface DogtagResolution {
   /** True when the input isn't an address but looks like a Dogtags alias on a chain that has the contract. */
@@ -90,6 +90,7 @@ export function RecipientInput({
   own,
   label,
   dogtag,
+  row = false,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -98,8 +99,11 @@ export function RecipientInput({
   own?: string;
   label?: string;
   dogtag?: DogtagResolution;
+  /** Lay the field out as a line of a form card. */
+  row?: boolean;
 }) {
   const t = useT();
+  const id = useId();
   const [open, setOpen] = useState(false);
   const entries = useAddressBook((s) => s.entries).filter((e) => e.address.startsWith(chain.bech32Config.bech32PrefixAccAddr + "1"));
   const base = useRecipientError(value, chain, own);
@@ -114,25 +118,38 @@ export function RecipientInput({
   if (alias?.status === "resolving") hint = <span className="text-muted">{t("send.dogtag.resolving")}</span>;
   else if (alias?.status === "resolved" && alias.address)
     hint = <span className="text-success">{t("send.dogtag.resolved", { address: shortAddress(alias.address) })}</span>;
+  const field = {
+    value,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value.trim()),
+    placeholder: `${chain.bech32Config.bech32PrefixAccAddr}1…`,
+    autoComplete: "off",
+    spellCheck: false,
+    autoCapitalize: "off",
+  };
+  const bookButton = (
+    <button type="button" onClick={() => setOpen(true)} className="grid size-10 shrink-0 place-items-center rounded-full text-muted hover:bg-fill hover:text-fg" aria-label={t("addressBook.title")} title={t("addressBook.title")}>
+      <BookUser className="size-5" />
+    </button>
+  );
   return (
     <>
-      <Field label={label ?? t("send.recipient")} error={error} hint={hint}>
-        <Input
-          value={value}
-          onChange={(e) => onChange(e.target.value.trim())}
-          placeholder={`${chain.bech32Config.bech32PrefixAccAddr}1…`}
-          autoComplete="off"
-          spellCheck={false}
-          autoCapitalize="off"
-          className="font-mono text-xs sm:text-sm"
-          invalid={!!error}
-          right={
-            <button type="button" onClick={() => setOpen(true)} className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-fg" aria-label={t("addressBook.title")}>
-              <BookUser className="size-4" />
-            </button>
-          }
-        />
-      </Field>
+      {row ? (
+        <FormRow label={label ?? t("tx.field.to")} htmlFor={id} note={error ? <span role="alert" className="text-danger">{error}</span> : hint}>
+          <input
+            {...field}
+            id={id}
+            aria-label={t("send.recipient")}
+            aria-invalid={!!error}
+            // A full address only fits in small type; an alias or the start of one reads as a name.
+            className={cx(bareInput, value.length > 24 ? "text-xs" : "font-semibold")}
+          />
+          <span className="-mr-2">{bookButton}</span>
+        </FormRow>
+      ) : (
+        <Field label={label ?? t("send.recipient")} error={error} hint={hint}>
+          <Input {...field} className="font-mono text-xs sm:text-sm" invalid={!!error} right={bookButton} />
+        </Field>
+      )}
       <Modal open={open} onClose={() => setOpen(false)} title={t("addressBook.title")} size="sm">
         {entries.length === 0 ? (
           <EmptyState title={t("addressBook.empty")}>{t("addressBook.emptyFor", { chain: chain.chainName })}</EmptyState>

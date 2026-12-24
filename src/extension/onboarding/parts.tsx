@@ -9,7 +9,7 @@ export function MnemonicGrid({ words, blurred }: { words: string[]; blurred?: bo
   return (
     <ol className={cx("grid grid-cols-2 gap-2 sm:grid-cols-3", blurred && "secret-blur")} aria-hidden={blurred}>
       {words.map((w, i) => (
-        <li key={i} className="flex items-center gap-2 rounded-xl border border-line bg-surface-2/60 px-3 py-2 font-mono text-sm">
+        <li key={i} className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 font-mono text-sm">
           <span className="w-5 text-right text-xs text-muted">{i + 1}</span>
           <span className="font-semibold">{w}</span>
         </li>
@@ -69,7 +69,7 @@ export function ShowMnemonic({ onNext, onBack, postQuantum }: { onNext: (mnemoni
         </div>
       )}
       <label className="flex cursor-pointer items-start gap-3 text-sm">
-        <input type="checkbox" className="mt-0.5 size-4 accent-rust" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+        <input type="checkbox" className="mt-0.5 size-4 accent-fg" checked={ack} onChange={(e) => setAck(e.target.checked)} />
         <span>{t("onboarding.create.ack")}</span>
       </label>
       <div className="flex gap-2">
@@ -209,7 +209,7 @@ export function ImportSecret({ onNext, onBack, postQuantum }: { onNext: (k: Omit
       </Field>
       {mode === "mnemonic" && (
         <div>
-          <button type="button" className="text-sm font-medium text-rust hover:underline" onClick={() => setAdvanced((a) => !a)}>
+          <button type="button" className="text-sm link" onClick={() => setAdvanced((a) => !a)}>
             {advanced ? t("onboarding.import.hideAdvanced") : t("onboarding.import.showAdvanced")}
           </button>
           {(advanced || !hdFieldsValid) && (
@@ -327,7 +327,7 @@ export function NameAndPassword({
             <PasswordInput value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" invalid={!!pw2 && pw !== pw2} />
           </Field>
           <label className="flex cursor-pointer items-start gap-3 text-sm">
-            <input type="checkbox" className="mt-0.5 size-4 accent-rust" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+            <input type="checkbox" className="mt-0.5 size-4 accent-fg" checked={ack} onChange={(e) => setAck(e.target.checked)} />
             <span>{t("onboarding.password.ack")}</span>
           </label>
         </>

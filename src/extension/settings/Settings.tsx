@@ -13,6 +13,7 @@ import {
   Globe,
   Info,
   KeyRound,
+  Landmark,
   Languages,
   Lock,
   Megaphone,
@@ -54,8 +55,8 @@ function openUrl(url: string) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-1.5">
-      <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">{title}</h2>
-      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">{children}</div>
+      <h2 className="px-1 text-[13px] font-medium text-muted">{title}</h2>
+      <div className="divide-y divide-line overflow-hidden rounded-2xl bg-surface shadow-card">{children}</div>
     </section>
   );
 }
@@ -71,7 +72,7 @@ function Row({ icon, label, to, onClick, value, control, danger }: {
 }) {
   const body = (
     <>
-      <span className={cx("grid size-8 shrink-0 place-items-center rounded-lg", danger ? "bg-danger/10 text-danger" : "bg-surface-2 text-muted")}>{icon}</span>
+      <span className={cx("grid size-8 shrink-0 place-items-center rounded-full", danger ? "bg-danger/10 text-danger" : "bg-fill text-fg")}>{icon}</span>
       <span className={cx("min-w-0 flex-1 truncate text-sm font-medium", danger && "text-danger")}>{label}</span>
       {value && <span className="shrink-0 text-sm text-muted">{value}</span>}
       {control}
@@ -114,7 +115,7 @@ export function SettingsHome() {
       <PageHeader title={t("nav.settings")} />
 
       {key && (
-        <Link to="/settings/accounts" className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-4 hover:bg-surface-2">
+        <Link to="/settings/accounts" className="flex items-center gap-3 rounded-2xl bg-surface p-4 shadow-card hover:bg-surface-2">
           <AddressAvatar seed={key.name} size={40} />
           <div className="min-w-0 flex-1">
             <div className="truncate font-semibold">{key.name}</div>
@@ -132,6 +133,7 @@ export function SettingsHome() {
 
       <Section title={t("settings.sectionChains")}>
         <Row icon={<Network className={icon} />} label={t("nav.chains")} to="/chains" />
+        <Row icon={<Landmark className={icon} />} label={t("nav.governance")} to="/governance" />
         <Row icon={<Coins className={icon} />} label={t("settings.tokens")} to="/settings/tokens" />
         <Row icon={<BookUser className={icon} />} label={t("settings.addressBook")} to="/settings/address-book" />
       </Section>

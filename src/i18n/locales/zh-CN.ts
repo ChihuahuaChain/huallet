@@ -35,7 +35,7 @@ const zhCN: Record<string, string> = {
   "sort.rewards": "奖励",
   "sort.apr": "APR",
 
-  "nav.dashboard": "仪表板",
+  "nav.dashboard": "首页",
   "nav.stake": "质押",
   "nav.swap": "兑换",
   "nav.send": "发送",
@@ -299,8 +299,6 @@ const zhCN: Record<string, string> = {
   "backup.title": "备份 \"{name}\"",
   "backup.done": "备份已验证。好狗狗！",
 
-  "dashboard.title": "仪表板",
-  "dashboard.subtitle": "你在所有已启用链上的投资组合。",
   "dashboard.total": "总余额",
   "dashboard.available": "可用",
   "dashboard.staked": "已质押",
@@ -320,6 +318,8 @@ const zhCN: Record<string, string> = {
   "assets.ibc": "IBC",
   "assets.hide": "隐藏",
   "assets.unhide": "取消隐藏",
+  "assets.choose": "选择要隐藏的代币",
+  "assets.options": "列表选项",
 
   "stake.title": "质押",
   "stake.subtitle": "通过向验证人委托来赚取奖励。你始终保有代币的托管权。",
@@ -446,7 +446,7 @@ const zhCN: Record<string, string> = {
   "receive.title": "接收",
   "receive.subtitle": "分享你的地址以接收代币。",
   "receive.explorer": "区块浏览器",
-  "receive.alias": "别名",
+  "receive.yourDogtag": "你在 {chain} 上的 dogtag",
   "receive.getAlias": "获取 dogtag",
   "receive.manageDogtag": "管理 dogtag",
   "receive.warning": "只向此地址发送 {chain} 上的资产。\n其他链上的代币请使用 IBC。",

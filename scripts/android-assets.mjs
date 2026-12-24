@@ -1,7 +1,7 @@
 // Renders the Android launcher icons and splash screens from the Huallet
 // logo (public/favicon.svg) with headless Chrome. Run after changing the logo:
 //   node scripts/android-assets.mjs
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
@@ -11,7 +11,8 @@ const res = join(root, "android/app/src/main/res");
 const svg = readFileSync(join(root, "public/favicon.svg"), "utf8").replace(/^<\?xml[^>]*>/, "");
 const logo = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 const BG = "#FED62E";
-const SPLASH_BG = "#FFFBEA";
+// The page background of each theme (src/styles/index.css); values/page_colors.xml repeats them.
+const SPLASH_BG = { light: "#f4f4f6", night: "#0b0b0c" };
 
 const DENSITIES = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
 const SPLASH = {
@@ -43,7 +44,11 @@ for (const [d, k] of Object.entries(DENSITIES)) {
   await render(join(dir, "ic_launcher_round.png"), Math.round(48 * k), Math.round(48 * k), { logoFrac: 0.96 });
 }
 for (const [dir, [w, h]] of Object.entries(SPLASH)) {
-  await render(join(res, dir, "splash.png"), w, h, { background: SPLASH_BG, logoFrac: 0.32 });
+  await render(join(res, dir, "splash.png"), w, h, { background: SPLASH_BG.light, logoFrac: 0.32 });
+  // Resource qualifiers have a fixed order: orientation, night, density.
+  const night = dir === "drawable" ? "drawable-night" : dir.replace(/-(\w+)$/, "-night-$1");
+  mkdirSync(join(res, night), { recursive: true });
+  await render(join(res, night, "splash.png"), w, h, { background: SPLASH_BG.night, logoFrac: 0.32 });
 }
 // Play/F-Droid listing icon.
 await render(join(root, "fastlane/metadata/android/en-US/images/icon.png"), 512, 512, { logoFrac: 1 });

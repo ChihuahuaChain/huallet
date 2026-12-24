@@ -32,7 +32,7 @@ export function TokensSettings() {
         {!!dropped?.length && (
           <Alert tone="warning">
             {t("tokens.dropped", { contracts: dropped.join(", ") })}{" "}
-            <button type="button" className="font-medium text-rust hover:underline" onClick={() => dismissDroppedCw20(chain.chainId)}>{t("tokens.droppedDismiss")}</button>
+            <button type="button" className="link" onClick={() => dismissDroppedCw20(chain.chainId)}>{t("tokens.droppedDismiss")}</button>
           </Alert>
         )}
         {!wasm ? (

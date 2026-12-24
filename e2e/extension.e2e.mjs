@@ -202,7 +202,7 @@ try {
   await tab.waitForSelector('input[placeholder="cosmos1…"]', { timeout: 15000, polling: 500 });
   await sleep(3000);
   await tab.type('input[placeholder="cosmos1…"]', "cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4");
-  await tab.type('input[placeholder="0.00"]', "0.000001");
+  await tab.type('input[inputmode="decimal"]', "0.000001");
   await tab.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Continue").click());
   await tab.waitForFunction(() => /Insufficient funds|would fail|Gas limit/.test(document.querySelector("[role=dialog]")?.innerText ?? ""), { timeout: 90000, polling: 500 });
   await sleep(1500);

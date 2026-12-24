@@ -58,7 +58,7 @@ export function PromoCards() {
           <div
             key={n}
             aria-hidden
-            className="absolute inset-0 rounded-2xl border border-line bg-surface shadow-card"
+            className="absolute inset-0 rounded-2xl bg-surface shadow-card"
             style={{ transform: `translateY(${n * 6}px) scale(${1 - n * 0.035})` }}
           />
         );
@@ -81,11 +81,9 @@ export function PromoCard({ promo, onDismiss, dismissLabel }: { promo: Promo; on
     <Card
       className="pa-in group relative overflow-hidden"
       style={{
-        borderColor: `color-mix(in srgb, ${promo.accent} 40%, transparent)`,
         backgroundImage: `linear-gradient(90deg, color-mix(in srgb, ${promo.accent} 13%, transparent), transparent 60%)`,
       }}
     >
-      <div aria-hidden className="paw-bg pointer-events-none absolute inset-y-0 right-0 w-2/5 [mask-image:linear-gradient(90deg,transparent,#000)]" />
       <a
         href={promo.url}
         target="_blank"
@@ -94,10 +92,10 @@ export function PromoCard({ promo, onDismiss, dismissLabel }: { promo: Promo; on
       >
         <PromoArt promo={promo} />
         <div className="min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: promo.accent }}>
+          <div className="text-[13px] font-semibold" style={{ color: promo.accent }}>
             {promo.eyebrow}
           </div>
-          <div className="truncate font-display text-[17px] font-semibold leading-tight text-fg">
+          <div className="truncate text-[17px] font-semibold leading-tight text-fg">
             <Headline text={promo.headline} />
           </div>
           <p className="mt-0.5 line-clamp-2 text-sm text-muted">{promo.body}</p>
@@ -129,9 +127,9 @@ function NewsOffNote({ onClose }: { onClose: () => void }) {
           <BellOff className="size-6" />
         </div>
         <div className="min-w-0">
-          <div className="font-display text-[17px] font-semibold leading-tight text-fg">{t("promo.offTitle")}</div>
+          <div className="text-[17px] font-semibold leading-tight text-fg">{t("promo.offTitle")}</div>
           <p className="mt-0.5 text-sm text-muted">{t("promo.offBody")}</p>
-          <Link to="/settings" className="mt-1.5 inline-flex items-center gap-1 text-sm font-semibold text-rust hover:underline">
+          <Link to="/settings" className="mt-1.5 inline-flex items-center gap-1 text-sm link">
             {t("promo.openSettings")}
             <ArrowUpRight className="size-3.5" />
           </Link>

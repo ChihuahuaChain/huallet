@@ -35,7 +35,7 @@ export function Origin({ origin }: { origin: string }) {
     }
   })();
   return (
-    <div className="flex max-w-full items-center justify-center gap-2 rounded-2xl border border-line bg-surface px-3 py-1.5 text-sm">
+    <div className="flex max-w-full items-center justify-center gap-2 rounded-2xl bg-surface px-3 py-1.5 text-sm">
       <Globe className="size-4 shrink-0 text-muted" />
       {/* The whole host stays visible: a long one must not hide its registrable domain. */}
       <span className="min-w-0 break-all font-semibold">{host}</span>
@@ -49,11 +49,11 @@ function Layout({ icon, title, origin, children, footer }: { icon: ReactNode; ti
     <div className="flex min-h-screen flex-col bg-bg">
       <header className="flex items-center gap-2 border-b border-line px-4 py-3">
         <Mascot size={26} />
-        <span className="font-display font-semibold">Huallet</span>
+        <span className="font-semibold">Huallet</span>
       </header>
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5">
         <div className="flex flex-col items-center gap-3 text-center">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-huahua-300 text-ink">{icon}</div>
+          <div className="flex size-12 items-center justify-center rounded-full bg-fill text-fg">{icon}</div>
           <h1 className="text-xl font-bold">{title}</h1>
           <Origin origin={origin} />
         </div>
@@ -80,7 +80,7 @@ export function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
   };
   const known = ["send", "cw20-send", "delegate", "undelegate", "redelegate", "claim", "vote", "ibc", "swap", "curve-buy", "curve-sell", "contract-execute"].includes(m.kind);
   return (
-    <div className="rounded-xl border border-line bg-surface p-3">
+    <div className="rounded-2xl bg-surface p-4">
       <div className="flex items-center justify-between gap-2">
         <span className="font-semibold">{known ? t(`tx.kind.${m.kind}` as MessageKey) : m.typeUrl.split(".").pop()?.replace(/^\//, "")}</span>
         {m.coins?.map((c, i) => (
@@ -203,8 +203,8 @@ function ConnectApproval({ a, footer, error }: { a: Extract<Approval, { type: "c
   return (
     <Layout icon={<Link2 className="size-6" />} title={t("ext.approve.connectTitle")} origin={a.origin} footer={footer}>
       <p className="text-center text-sm text-muted">{t("ext.approve.connectBody", { account: key?.name ?? "" })}</p>
-      <div className="rounded-xl border border-line bg-surface p-3">
-        <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">{t("ext.approve.chains")}</div>
+      <div className="rounded-2xl bg-surface p-4">
+        <div className="mb-2 text-[13px] font-medium text-muted">{t("ext.approve.chains")}</div>
         <ul className="space-y-1 text-sm">
           {a.chainNames.map((n, i) => (
             <li key={a.chainIds[i]} className="flex justify-between gap-2">
@@ -228,7 +228,7 @@ function SuggestApproval({ a, footer, error }: { a: Extract<Approval, { type: "s
   const c = a.chain;
   return (
     <Layout icon={<Network className="size-6" />} title={t("ext.approve.suggestTitle")} origin={a.origin} footer={footer}>
-      <div className="flex items-center gap-3 rounded-xl border border-line bg-surface p-3">
+      <div className="flex items-center gap-3 rounded-2xl bg-surface p-4">
         <TokenIcon src={c.chainSymbolImageUrl} symbol={c.chainName} />
         <div className="min-w-0">
           <div className="font-semibold">{c.chainName}</div>
@@ -282,7 +282,7 @@ function SignApproval({ a, footer, error }: { a: Extract<Approval, { type: "sign
 
       {a.mode === "arbitrary" ? (
         <>
-          <div className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line bg-surface p-3 font-mono text-xs">{a.data}</div>
+          <div className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-surface p-4 font-mono text-xs">{a.data}</div>
           <Alert tone="info">{t("ext.approve.arbitraryNote")}</Alert>
         </>
       ) : (
@@ -301,7 +301,7 @@ function SignApproval({ a, footer, error }: { a: Extract<Approval, { type: "sign
               {a.mode === "amino" && <p className="text-xs text-muted">{t("ext.approve.aminoNote")}</p>}
             </div>
           ) : (
-            <pre className="max-h-64 overflow-auto rounded-xl bg-ink p-3 text-[11px] leading-relaxed text-huahua-50">{a.json}</pre>
+            <pre className="max-h-64 overflow-auto rounded-2xl bg-surface p-4 text-[11px] leading-relaxed">{a.json}</pre>
           )}
           {a.memo && (
             <div className="text-sm">

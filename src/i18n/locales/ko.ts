@@ -35,7 +35,7 @@ const ko: Record<string, string> = {
   "sort.rewards": "보상",
   "sort.apr": "APR",
 
-  "nav.dashboard": "대시보드",
+  "nav.dashboard": "홈",
   "nav.stake": "스테이킹",
   "nav.swap": "스왑",
   "nav.send": "보내기",
@@ -299,8 +299,6 @@ const ko: Record<string, string> = {
   "backup.title": "\"{name}\" 백업",
   "backup.done": "백업이 확인되었습니다. 착한 강아지!",
 
-  "dashboard.title": "대시보드",
-  "dashboard.subtitle": "활성화된 모든 체인에 걸친 당신의 포트폴리오입니다.",
   "dashboard.total": "총 잔액",
   "dashboard.available": "사용 가능",
   "dashboard.staked": "스테이킹됨",
@@ -320,6 +318,8 @@ const ko: Record<string, string> = {
   "assets.ibc": "IBC",
   "assets.hide": "숨기기",
   "assets.unhide": "표시",
+  "assets.choose": "숨길 토큰 선택",
+  "assets.options": "목록 옵션",
 
   "stake.title": "스테이킹",
   "stake.subtitle": "검증인에게 위임하여 보상을 받으세요. 토큰에 대한 소유권은 당신이 유지합니다.",
@@ -446,7 +446,7 @@ const ko: Record<string, string> = {
   "receive.title": "받기",
   "receive.subtitle": "토큰을 받으려면 주소를 공유하세요.",
   "receive.explorer": "익스플로러",
-  "receive.alias": "별칭",
+  "receive.yourDogtag": "{chain}의 내 dogtag",
   "receive.getAlias": "dogtag 받기",
   "receive.manageDogtag": "dogtag 관리",
   "receive.warning": "이 주소로는 {chain}의 자산만 보내세요.\n다른 체인의 토큰에는 IBC를 사용하세요.",

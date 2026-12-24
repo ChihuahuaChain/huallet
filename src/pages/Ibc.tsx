@@ -121,7 +121,7 @@ export function IbcPage() {
       <Card className="p-5 sm:p-6">
         {!ibcEnabled && <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />}>{t("ibc.notSupported")}</Alert>}
         <form onSubmit={submit} className="space-y-5">
-          <div className="rounded-xl border border-line p-3">
+          <div className="rounded-xl bg-surface-2 p-3.5">
             <div className="text-xs text-muted">{t("ibc.from")}</div>
             <div className="mt-1 flex items-center gap-2 font-semibold">
               <TokenIcon src={source.chainSymbolImageUrl} symbol={source.chainName} size={24} /> {source.chainName}
@@ -177,7 +177,7 @@ export function IbcPage() {
                 </div>
               )}
               {onchain.isError && <div className="text-danger">{t("ibc.channelError")}</div>}
-              <button type="button" className="text-xs font-medium text-rust hover:underline" onClick={() => setUseCustom((u) => !u)}>
+              <button type="button" className="text-xs link" onClick={() => setUseCustom((u) => !u)}>
                 {useCustom ? t("ibc.useRegistry") : t("ibc.useCustom")}
               </button>
             </div>

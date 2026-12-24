@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getCw20Info } from "@/lib/cosmos/rest";
-import { AlertTriangle, ArrowLeftRight } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { AlertTriangle, ArrowLeftRight, ChevronsUpDown } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { PayRequestButtons, type ChosenAmount } from "@/components/PayRequest";
 import { toast } from "@/components/Toaster";
@@ -10,7 +10,7 @@ import { Amount, Fiat } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
 import { RecipientInput, useDogtagResolution, useRecipientError } from "@/components/RecipientInput";
 import { requestTx } from "@/components/TxModal";
-import { Alert, Button, Card, Field, Input, Select } from "@/components/ui";
+import { Alert, Button, Card, FormRow, TokenIcon, bareInput, cx } from "@/components/ui";
 import { useAddress, useBalances, useCw20Balances, usePrices } from "@/hooks/queries";
 import { useT } from "@/i18n";
 import { feeCurrencyOf, type ChainInfo } from "@/lib/chains/types";
@@ -27,6 +27,7 @@ export interface TokenOption {
   decimals: number;
   amount: bigint;
   coinGeckoId?: string;
+  icon?: string;
   cw20?: string;
 }
 
@@ -41,6 +42,7 @@ export function useTokenOptions(chain: ChainInfo, address?: string): { options: 
       decimals: b.asset.coinDecimals,
       amount: b.amount,
       coinGeckoId: b.asset.coinGeckoId,
+      icon: b.asset.coinImageUrl,
     }));
     const cws: TokenOption[] = cw20
       .filter((q) => q.data && q.data.amount > 0n)
@@ -79,6 +81,7 @@ export function SendPage() {
   const [memo, setMemo] = useState("");
   const selectChain = useChainsStore((s) => s.selectChain);
   const enabledChains = useEnabledChains();
+  const id = useId();
 
   useEffect(() => {
     if (!options.length || (cw20Loading && tokenKey.startsWith("cw20:"))) return;
@@ -179,84 +182,104 @@ export function SendPage() {
     });
   };
 
+  // Shares of the balance; the largest leaves the network fee aside.
+  const setShare = (percent: bigint) => {
+    if (!token) return;
+    const part = (token.amount * percent) / 100n;
+    setAmount(fromBaseUnits(part < max ? part : max, token.decimals));
+  };
+  const amountSize = amount.length > 16 ? "text-2xl" : amount.length > 12 ? "text-4xl" : amount.length > 8 ? "text-5xl" : "text-6xl";
+
   return (
     <div className="mx-auto max-w-xl">
       <PageHeader title={t("send.title")} subtitle={t("send.subtitle", { chain: chain.chainName })} />
-      <Card className="p-5 sm:p-6">
-        <form onSubmit={submit} className="space-y-5">
-          <Field label={t("send.token")}>
-            <Select value={tokenKey} onChange={(e) => setTokenKey(e.target.value)} disabled={loading || options.length === 0}>
-              {options.length === 0 && <option>{loading ? t("common.loading") : t("send.noTokens")}</option>}
-              {options.map((o) => (
-                <option key={o.key} value={o.key}>
-                  {tokenLabel(o)} — {fromBaseUnits(o.amount, o.decimals)}
-                </option>
-              ))}
-            </Select>
-          </Field>
+      <form onSubmit={submit} className="space-y-4">
+        <PayRequestButtons tokens={options.map((o) => ({ ...o, symbol: tokenLabel(o) }))} onRequest={applyRequest} />
+        <Card className="divide-y divide-line">
+          <RecipientInput row value={recipient} onChange={setRecipient} onMemo={setMemo} chain={chain} own={address} dogtag={dogtag} />
+          <FormRow label={t("send.token")} htmlFor={`${id}-token`}>
+            {token && <TokenIcon src={token.icon} symbol={token.symbol} size={28} />}
+            <div className="relative flex min-w-0 flex-1 items-center self-stretch">
+              <select
+                id={`${id}-token`}
+                value={tokenKey}
+                onChange={(e) => setTokenKey(e.target.value)}
+                disabled={loading || options.length === 0}
+                className={cx(bareInput, "w-full appearance-none truncate pr-6 font-semibold")}
+              >
+                {options.length === 0 && <option>{loading ? t("common.loading") : t("send.noTokens")}</option>}
+                {options.map((o) => (
+                  <option key={o.key} value={o.key}>
+                    {tokenLabel(o)}
+                  </option>
+                ))}
+              </select>
+              <ChevronsUpDown aria-hidden className="pointer-events-none absolute right-0 size-4 text-muted" />
+            </div>
+          </FormRow>
+          <FormRow label={t("send.memo")} htmlFor={`${id}-memo`} note={memoSuspicious ? <span role="alert" className="text-danger">{t("send.memoSecret")}</span> : <span className="text-muted">{t("send.memoHint")}</span>}>
+            <input id={`${id}-memo`} value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={256} placeholder={t("common.optional")} autoComplete="off" spellCheck={false} className={bareInput} />
+          </FormRow>
+        </Card>
 
-          {!!droppedCw20?.length && (
-            <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />}>
-              {t("tokens.dropped", { contracts: droppedCw20.join(", ") })}{" "}
-              <button type="button" className="font-medium text-rust hover:underline" onClick={() => dismissDroppedCw20(chain.chainId)}>{t("tokens.droppedDismiss")}</button>
-            </Alert>
+        {!!droppedCw20?.length && (
+          <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />}>
+            {t("tokens.dropped", { contracts: droppedCw20.join(", ") })}{" "}
+            <button type="button" className="font-semibold text-fg underline underline-offset-2" onClick={() => dismissDroppedCw20(chain.chainId)}>{t("tokens.droppedDismiss")}</button>
+          </Alert>
+        )}
+
+        <div className="flex flex-col items-center gap-1 py-5 text-center">
+          <label htmlFor={`${id}-amount`} className="text-sm text-muted">
+            {t("send.amount")}{token && ` · ${token.symbol}`}
+          </label>
+          <input
+            id={`${id}-amount`}
+            inputMode="decimal"
+            placeholder="0"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(",", "."))}
+            aria-invalid={!!amountError}
+            autoComplete="off"
+            className={cx("tabular h-18 w-full bg-transparent text-center font-bold tracking-[-0.045em] placeholder:text-rest focus:outline-none", amountSize, amountError && "text-danger")}
+          />
+          <div className="min-h-5 text-sm text-muted" role="status">
+            {amountError ? (
+              <span className="text-danger">{amountError}</span>
+            ) : parsed !== null && token && price !== undefined ? (
+              <Fiat value={toNumber(parsed, token.decimals) * price} />
+            ) : (
+              token && <>{t("send.available")}: <Amount amount={token.amount} decimals={token.decimals} symbol={token.symbol} /></>
+            )}
+          </div>
+          {token && (
+            <div className="mt-4 flex gap-2">
+              <Button variant="secondary" onClick={() => setShare(25n)}>25%</Button>
+              <Button variant="secondary" onClick={() => setShare(50n)}>50%</Button>
+              <Button variant="secondary" onClick={() => setShare(100n)}>{t("common.max")}</Button>
+            </div>
           )}
-          <PayRequestButtons tokens={options.map((o) => ({ ...o, symbol: tokenLabel(o) }))} onRequest={applyRequest} />
-          <RecipientInput value={recipient} onChange={setRecipient} onMemo={setMemo} chain={chain} own={address} dogtag={dogtag} />
+        </div>
 
-          <Field
-            label={t("send.amount")}
-            error={amountError}
-            hint={
-              token && (
-                <span className="flex justify-between">
-                  <span>
-                    {t("send.available")}: <Amount amount={token.amount} decimals={token.decimals} symbol={token.symbol} />
-                  </span>
-                  {parsed !== null && price !== undefined && <Fiat value={toNumber(parsed, token.decimals) * price} />}
-                </span>
-              )
-            }
-          >
-            <Input
-              inputMode="decimal"
-              placeholder="0.00"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(",", "."))}
-              invalid={!!amountError}
-              className="text-lg font-semibold tabular"
-              right={
-                token && (
-                  <>
-                    <span className="text-sm text-muted">{token.symbol}</span>
-                    <Button size="sm" variant="secondary" onClick={() => setAmount(fromBaseUnits(max, token.decimals))}>
-                      {t("common.max")}
-                    </Button>
-                  </>
-                )
-              }
-            />
-          </Field>
+        {!!token?.cw20 && !liveCw20.isLoading && cw20Unconfirmed && <Alert tone="warning">{t("send.cw20Unconfirmed")}</Alert>}
+        {otherChain && (
+          <Alert tone="info" icon={<ArrowLeftRight className="size-4 text-muted" />}>
+            <Link to={`/ibc?to=${encodeURIComponent(recipient)}`} className="font-semibold text-fg underline underline-offset-2">{t("send.useIbc")}</Link>
+          </Alert>
+        )}
+        {!token && !loading && (
+          <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />}>{t("send.noTokensBody")}</Alert>
+        )}
 
-          {!!token?.cw20 && !liveCw20.isLoading && cw20Unconfirmed && <Alert tone="warning">{t("send.cw20Unconfirmed")}</Alert>}
-          <Field label={t("send.memo")} hint={t("send.memoHint")} error={memoSuspicious ? t("send.memoSecret") : undefined}>
-            <Input value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={256} autoComplete="off" spellCheck={false} />
-          </Field>
-
-          {otherChain && (
-            <Alert tone="info" icon={<ArrowLeftRight className="size-4 text-muted" />}>
-              <Link to={`/ibc?to=${encodeURIComponent(recipient)}`} className="font-medium text-rust hover:underline">{t("send.useIbc")}</Link>
-            </Alert>
-          )}
-          {!token && !loading && (
-            <Alert tone="warning" icon={<AlertTriangle className="size-4 text-warning" />}>{t("send.noTokensBody")}</Alert>
-          )}
-
+        <div className="space-y-1.5">
           <Button type="submit" size="lg" block disabled={!valid}>
             {t("common.continue")}
           </Button>
-        </form>
-      </Card>
+          <Link to="/ibc" className="flex h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-semibold hover:bg-fill">
+            <ArrowLeftRight className="size-4" /> {t("nav.ibc")}
+          </Link>
+        </div>
+      </form>
     </div>
   );
 }

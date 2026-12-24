@@ -1,6 +1,6 @@
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ExternalLink, FileJson, ListChecks, XCircle } from "lucide-react";
+import { AlertTriangle, ExternalLink, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { useBalanceOf, useAddress, usePrices } from "@/hooks/queries";
@@ -21,8 +21,9 @@ import {
 } from "@/lib/cosmos/tx";
 import { useWallet } from "@/state/wallet";
 import { Fiat } from "./Amount";
+import { Mascot } from "./Logo";
 import { toast } from "./Toaster";
-import { Alert, Badge, Button, Input, Spinner, Tabs, cx, Modal } from "./ui";
+import { Alert, Button, Input, Spinner, Tabs, cx, Modal } from "./ui";
 
 export interface TxRequest {
   chain: ChainInfo;
@@ -66,20 +67,45 @@ export function useTxErrorText() {
   };
 }
 
-function MsgRow({ s, chain, denomInfo }: { s: MsgSummary; chain: ChainInfo; denomInfo?: TxRequest["denomInfo"] }) {
+type DenomInfo = TxRequest["denomInfo"];
+
+function coinText(c: { denom: string; amount: string }, chain: ChainInfo, denomInfo: DenomInfo, locale: string) {
+  const cur = chain.currencies.find((x) => x.coinMinimalDenom === c.denom);
+  const info = denomInfo?.[c.denom] ?? (cur ? { symbol: cur.coinDenom, decimals: cur.coinDecimals } : { symbol: c.denom, decimals: 0 });
+  return { amount: formatAmount(c.amount, info.decimals, { locale, maxDecimals: info.decimals }), symbol: info.symbol };
+}
+
+/** What a transaction with a single amount moves, set large above its details. */
+function AmountHero({ coin, chain, denomInfo }: { coin: { denom: string; amount: string }; chain: ChainInfo; denomInfo: DenomInfo }) {
+  const locale = useLocale();
+  const { amount, symbol } = coinText(coin, chain, denomInfo, locale);
+  const cur = chain.currencies.find((x) => x.coinMinimalDenom === coin.denom);
+  const price = usePrices(cur?.coinGeckoId ? [cur.coinGeckoId] : []).data?.[cur?.coinGeckoId ?? ""];
+  const long = amount.length + symbol.length;
+  return (
+    <div className="pb-2 pt-1 text-center">
+      <div className={cx("tabular font-bold leading-tight tracking-[-0.045em] [overflow-wrap:anywhere]", long > 20 ? "text-2xl" : long > 13 ? "text-[1.875rem]" : "text-[2.5rem]")}>
+        {amount} <span className="inline-block max-w-full text-muted">{symbol}</span>
+      </div>
+      {cur && price !== undefined && <Fiat className="text-[15px] text-muted" value={toNumber(BigInt(coin.amount), cur.coinDecimals) * price} />}
+    </div>
+  );
+}
+
+/** `hero`: the amount is already shown above, so the row leaves it out. */
+function MsgRow({ s, chain, denomInfo, hero }: { s: MsgSummary; chain: ChainInfo; denomInfo: DenomInfo; hero: boolean }) {
   const t = useT();
   const locale = useLocale();
   const fmt = (c: { denom: string; amount: string }) => {
-    const cur = chain.currencies.find((x) => x.coinMinimalDenom === c.denom);
-    const info = denomInfo?.[c.denom] ?? (cur ? { symbol: cur.coinDenom, decimals: cur.coinDecimals } : { symbol: c.denom, decimals: 0 });
-    return `${formatAmount(c.amount, info.decimals, { locale, maxDecimals: info.decimals })} ${info.symbol}`;
+    const { amount, symbol } = coinText(c, chain, denomInfo, locale);
+    return `${amount} ${symbol}`;
   };
   const label = t(`tx.kind.${s.kind}` as MessageKey);
   return (
-    <div className="rounded-xl border border-line bg-surface-2/60 p-3.5">
-      <div className="flex items-center justify-between gap-2">
+    <div className="px-4 py-3">
+      <div className="flex items-center justify-between gap-2 text-[15px]">
         <span className="font-semibold">{label}</span>
-        {s.coins?.map((c, i) => (
+        {!hero && s.coins?.map((c, i) => (
           <span key={i} className="tabular font-semibold">
             {fmt(c)}
           </span>
@@ -88,11 +114,11 @@ function MsgRow({ s, chain, denomInfo }: { s: MsgSummary; chain: ChainInfo; deno
       {s.kind === "cw20-send" && s.coins?.map((c, i) => (
         <p key={i} className="mt-1 text-right font-mono text-xs text-muted">{c.amount} {t("tx.baseUnits")}</p>
       ))}
-      <dl className="mt-2 space-y-1 text-sm">
+      <dl className="mt-1.5 space-y-1.5 text-[15px]">
         {Object.entries(s.fields).map(([k, v]) => (
           <div key={k} className="flex justify-between gap-3">
             <dt className="text-muted">{t(`tx.field.${k}` as MessageKey)}</dt>
-            <dd className="min-w-0 break-all text-right font-mono text-xs leading-5" title={v}>
+            <dd className="min-w-0 break-all text-right font-medium" title={v}>
               {k === "option"
                 ? t(`gov.option.${v}` as MessageKey)
                 : k === "receive" && denomInfo?.[v]
@@ -153,8 +179,10 @@ function TxModal({ request, onClose }: { request: TxRequest; onClose: () => void
   const fee = fees?.[level];
   const feeAmount = fee ? BigInt(fee.amount[0].amount) : 0n;
 
-  const spent = msgs
-    .map(summarize)
+  const summaries = msgs.map(summarize);
+  // cw20 rows also spell out the raw amount next to the formatted one, so they keep both together.
+  const heroCoin = summaries.length === 1 && summaries[0].coins?.length === 1 && summaries[0].kind !== "cw20-send" ? summaries[0].coins[0] : undefined;
+  const spent = summaries
     .flatMap((s) => s.coins ?? [])
     .filter((c) => c.denom === feeCur.coinMinimalDenom)
     .reduce((a, c) => a + BigInt(c.amount), 0n);
@@ -190,11 +218,11 @@ function TxModal({ request, onClose }: { request: TxRequest; onClose: () => void
   if (phase === "done" || phase === "failed") {
     const ok = phase === "done";
     return (
-      <Modal open onClose={onClose} title={title} size="md" footer={<Button block onClick={onClose}>{t("common.close")}</Button>}>
+      <Modal open onClose={onClose} title={title} size="md" footer={<Button size="lg" block onClick={onClose}>{t("common.done")}</Button>}>
         <div className="flex flex-col items-center gap-3 py-4 text-center">
-          {ok ? <CheckCircle2 className="size-14 text-success" /> : <XCircle className="size-14 text-danger" />}
-          <div className="font-display text-xl font-semibold">{ok ? t("tx.success") : t("tx.failed")}</div>
-          {ok ? <p className="text-sm text-muted">{t("tx.successBody")}</p> : <p className="max-w-md break-words text-sm text-muted">{failure}</p>}
+          {ok ? <Mascot size={112} /> : <XCircle className="size-14 text-danger" strokeWidth={1.6} />}
+          <div className="text-2xl font-bold tracking-[-0.035em]">{ok ? t("tx.success") : t("tx.failed")}</div>
+          {ok ? <p className="text-[15px] text-muted">{t("tx.successBody")}</p> : <p className="max-w-md break-words text-sm text-muted">{failure}</p>}
           {result && (
             <div className="mt-2 w-full rounded-xl bg-surface-2 p-3 text-left text-xs">
               <div className="text-muted">{t("tx.hash")}</div>
@@ -202,7 +230,7 @@ function TxModal({ request, onClose }: { request: TxRequest; onClose: () => void
             </div>
           )}
           {txUrl && (
-            <a href={txUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-rust hover:underline">
+            <a href={txUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[15px] font-semibold underline decoration-line underline-offset-4 hover:decoration-fg">
               {t("tx.viewExplorer")} <ExternalLink className="size-4" />
             </a>
           )}
@@ -220,51 +248,42 @@ function TxModal({ request, onClose }: { request: TxRequest; onClose: () => void
       title={title}
       size="md"
       footer={
-        <>
-          <Button variant="secondary" block onClick={onClose} disabled={signing}>
-            {t("common.reject")}
-          </Button>
-          <Button block onClick={approve} loading={signing} disabled={!fee || insufficient || sim.isError}>
+        <div className="flex w-full flex-col gap-1 short:flex-row-reverse short:gap-2">
+          <Button size="lg" block className="short:h-12 short:flex-1 short:rounded-full short:text-base" onClick={approve} loading={signing} disabled={!fee || insufficient || sim.isError}>
             {backend?.hardware ? t("tx.approveLedger") : backend && !backend.id.startsWith("local") ? t("tx.approveIn", { wallet: backend.label }) : t("tx.approve")}
           </Button>
-        </>
+          <Button variant="ghost" block className="short:h-12 short:w-auto" onClick={onClose} disabled={signing}>
+            {t("common.cancel")}
+          </Button>
+        </div>
       }
     >
-      <div className="space-y-4">
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-muted">{t("tx.network")}</span>
-          <span className="flex items-center gap-2 font-medium">
-            {chain.chainName} <Badge>{chain.chainId}</Badge>
-          </span>
+      <div className="space-y-4 short:space-y-3">
+        {heroCoin && <AmountHero coin={heroCoin} chain={chain} denomInfo={request.denomInfo} />}
+
+        <div className="divide-y divide-line rounded-2xl bg-surface-2">
+          {view === "summary" ? (
+            summaries.map((m, i) => <MsgRow key={i} s={m} chain={chain} denomInfo={request.denomInfo} hero={!!heroCoin} />)
+          ) : (
+            <pre className="max-h-64 overflow-auto p-4 font-mono text-xs leading-relaxed">{msgsToJson(msgs)}</pre>
+          )}
+          {memo && (
+            <div className="flex justify-between gap-3 px-4 py-3 text-[15px]">
+              <span className="text-muted">{t("tx.memo")}</span>
+              <span className="min-w-0 break-words text-right font-medium [overflow-wrap:anywhere]">{memo}</span>
+            </div>
+          )}
+          <div className="flex items-baseline justify-between gap-3 px-4 py-3 text-[15px]">
+            <span className="text-muted">{t("tx.network")}</span>
+            <span className="min-w-0 text-right font-medium">
+              {chain.chainName} <span className="text-[13px] text-muted">{chain.chainId}</span>
+            </span>
+          </div>
         </div>
 
-        <div className="flex justify-between">
-          <Tabs
-            value={view}
-            onChange={setView}
-            items={[
-              { value: "summary", label: <span className="flex items-center gap-1.5"><ListChecks className="size-4" />{t("tx.summary")}</span> },
-              { value: "raw", label: <span className="flex items-center gap-1.5"><FileJson className="size-4" />{t("tx.raw")}</span> },
-            ]}
-          />
+        <div className="flex justify-center">
+          <Tabs value={view} onChange={setView} items={[{ value: "summary", label: t("tx.summary") }, { value: "raw", label: t("tx.raw") }]} />
         </div>
-
-        {view === "summary" ? (
-          <div className="space-y-2">
-            {msgs.map((m, i) => (
-              <MsgRow key={i} s={summarize(m)} chain={chain} denomInfo={request.denomInfo} />
-            ))}
-          </div>
-        ) : (
-          <pre className="max-h-64 overflow-auto rounded-xl bg-ink p-3 text-xs leading-relaxed text-huahua-50">{msgsToJson(msgs)}</pre>
-        )}
-
-        {memo && (
-          <div className="text-sm">
-            <div className="text-muted">{t("tx.memo")}</div>
-            <div className="mt-1 break-words rounded-lg bg-surface-2 p-2 font-mono text-xs">{memo}</div>
-          </div>
-        )}
 
         <div className="space-y-2">
           <div className="flex items-center justify-between text-sm">
@@ -313,9 +332,10 @@ function TxModal({ request, onClose }: { request: TxRequest; onClose: () => void
                   <button
                     key={l}
                     onClick={() => setLevel(l)}
+                    aria-pressed={level === l}
                     className={cx(
-                      "rounded-xl border p-2.5 text-left transition-colors",
-                      level === l ? "border-rust bg-huahua-300/20 ring-2 ring-rust/20" : "border-line hover:bg-surface-2",
+                      "min-w-0 rounded-xl bg-surface-2 p-3 text-left transition",
+                      level === l ? "ring-2 ring-inset ring-fg" : "hover:bg-fill",
                     )}
                   >
                     <div className="text-xs font-medium text-muted">{t(`tx.feeLevel.${l}`)}</div>

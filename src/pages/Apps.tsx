@@ -49,7 +49,7 @@ export function AppsPage() {
       <PageHeader title={t("apps.title")} subtitle={t("apps.subtitle")} />
 
       {!isMobileView() && (
-        <Card className="mb-4 text-sm text-muted">{t("apps.mobileOnly")}</Card>
+        <Card className="mb-4 p-4 text-sm text-muted">{t("apps.mobileOnly")}</Card>
       )}
 
       <form
@@ -67,6 +67,7 @@ export function AppsPage() {
           autoCapitalize="off"
           autoCorrect="off"
           spellCheck={false}
+          className="h-11"
         />
         <Button type="submit" disabled={!normalized}>
           {t("apps.go")}
@@ -76,7 +77,7 @@ export function AppsPage() {
       <div className="space-y-2">
         {APPS.map((app) => (
           <Card key={app.host} className="flex items-center gap-3 p-3">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-huahua-300 text-ink">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-fill text-fg">
               <app.icon className="size-5" />
             </div>
             <div className="min-w-0 flex-1">

@@ -35,7 +35,7 @@ const es: Record<string, string> = {
   "sort.rewards": "Recompensas",
   "sort.apr": "APR",
 
-  "nav.dashboard": "Panel",
+  "nav.dashboard": "Inicio",
   "nav.stake": "Staking",
   "nav.swap": "Swap",
   "nav.send": "Enviar",
@@ -299,8 +299,6 @@ const es: Record<string, string> = {
   "backup.title": "Copia de seguridad de \"{name}\"",
   "backup.done": "Copia de seguridad verificada. ¡Buen perro!",
 
-  "dashboard.title": "Panel",
-  "dashboard.subtitle": "Tu cartera en todas las redes activas.",
   "dashboard.total": "Saldo total",
   "dashboard.available": "Disponible",
   "dashboard.staked": "En staking",
@@ -320,6 +318,8 @@ const es: Record<string, string> = {
   "assets.ibc": "IBC",
   "assets.hide": "Ocultar",
   "assets.unhide": "Mostrar",
+  "assets.choose": "Elegir tokens ocultos",
+  "assets.options": "Opciones de la lista",
 
   "stake.title": "Staking",
   "stake.subtitle": "Gana recompensas delegando en validadores. Conservas la custodia de tus tokens.",
@@ -446,7 +446,7 @@ const es: Record<string, string> = {
   "receive.title": "Recibir",
   "receive.subtitle": "Comparte tu dirección para recibir tokens.",
   "receive.explorer": "Explorador",
-  "receive.alias": "Alias",
+  "receive.yourDogtag": "Tu dogtag en {chain}",
   "receive.getAlias": "Obtener un dogtag",
   "receive.manageDogtag": "Gestionar dogtag",
   "receive.warning": "Envía a esta dirección solo activos en {chain}.\nUsa IBC para tokens de otras redes.",
