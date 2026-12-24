@@ -35,7 +35,7 @@ const it: Record<string, string> = {
   "sort.rewards": "Ricompense",
   "sort.apr": "APR",
 
-  "nav.dashboard": "Dashboard",
+  "nav.dashboard": "Home",
   "nav.stake": "Staking",
   "nav.swap": "Swap",
   "nav.send": "Invia",
@@ -279,8 +279,6 @@ const it: Record<string, string> = {
   "backup.title": "Backup di \"{name}\"",
   "backup.done": "Backup verificato. Bravo cane!",
 
-  "dashboard.title": "Dashboard",
-  "dashboard.subtitle": "Il tuo portafoglio su tutte le reti attive.",
   "dashboard.total": "Saldo totale",
   "dashboard.available": "Disponibile",
   "dashboard.staked": "In staking",
@@ -300,6 +298,8 @@ const it: Record<string, string> = {
   "assets.ibc": "IBC",
   "assets.hide": "Nascondi",
   "assets.unhide": "Mostra",
+  "assets.choose": "Scegli i token nascosti",
+  "assets.options": "Opzioni elenco",
 
   "stake.title": "Staking",
   "stake.subtitle": "Guadagna ricompense delegando ai validatori. Mantieni la custodia dei tuoi token.",
@@ -426,7 +426,7 @@ const it: Record<string, string> = {
   "receive.title": "Ricevi",
   "receive.subtitle": "Condividi il tuo indirizzo per ricevere token.",
   "receive.explorer": "Explorer",
-  "receive.alias": "Alias",
+  "receive.yourDogtag": "Il tuo dogtag su {chain}",
   "receive.getAlias": "Ottieni un dogtag",
   "receive.manageDogtag": "Gestisci dogtag",
   "receive.warning": "Invia a questo indirizzo solo asset su {chain}.\nUsa IBC per token su altre reti.",

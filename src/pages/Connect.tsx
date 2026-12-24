@@ -45,19 +45,19 @@ export function Connect() {
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[1fr_1.1fr]">
-      <section className="paw-bg relative hidden flex-col justify-between bg-huahua-300 p-10 text-ink lg:flex">
+      <section className="relative hidden flex-col justify-between bg-surface p-12 lg:flex">
         <Logo size={44} />
         <div className="max-w-md">
-          <Mascot size={132} className="mb-6 drop-shadow-[0_6px_0_rgba(55,54,54,0.15)]" />
-          <h1 className="text-5xl font-bold leading-tight">{t("connect.hero.title")}</h1>
-          <p className="mt-4 text-lg text-ink/80">{t("connect.hero.body")}</p>
+          <Mascot size={132} className="mb-6" />
+          <h1 className="text-5xl font-bold leading-[1.08] tracking-[-0.045em]">{t("connect.hero.title")}</h1>
+          <p className="mt-4 text-lg text-muted">{t("connect.hero.body")}</p>
           <ul className="mt-8 space-y-3 text-sm font-medium">
             <li className="flex items-center gap-3"><KeyRound className="size-5" /> {t("connect.hero.p1")}</li>
             <li className="flex items-center gap-3"><ShieldCheck className="size-5" /> {t("connect.hero.p2")}</li>
             <li className="flex items-center gap-3"><Zap className="size-5" /> {t("connect.hero.p3")}</li>
           </ul>
         </div>
-        <p className="text-xs text-ink/60">{t("connect.hero.footer")}</p>
+        <p className="text-xs text-muted">{t("connect.hero.footer")}</p>
       </section>
 
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
@@ -74,15 +74,15 @@ export function Connect() {
               const busy = pending === kind || (status === "connecting" && pending === null);
               return installed[kind] ? (
                 <button key={kind} onClick={() => onConnect(kind)} disabled={!!pending} className="group block w-full text-left disabled:opacity-70">
-                  <Card className="flex items-center gap-4 p-4 transition-colors group-hover:border-rust">
+                  <Card className="flex items-center gap-4 p-4 transition-colors group-hover:bg-surface-2">
                     <div className={cx("flex size-11 items-center justify-center rounded-xl", BADGE[kind])}>
                       {kind === "huallet" ? <Mascot size={32} /> : <Wallet className="size-5" />}
                     </div>
                     <div className="flex-1">
-                      <div className="font-display text-lg font-semibold">{w.name}</div>
+                      <div className="text-lg font-semibold">{w.name}</div>
                       <div className="text-xs text-success">{t("connect.detected")}</div>
                     </div>
-                    {busy && pending === kind ? <Loader2 className="size-5 animate-spin text-muted" /> : <span className="text-sm font-semibold text-rust">{t("connect.cta")}</span>}
+                    {busy && pending === kind ? <Loader2 className="size-5 animate-spin text-muted" /> : <span className="text-sm font-semibold text-fg">{t("connect.cta")}</span>}
                   </Card>
                 </button>
               ) : (
@@ -94,12 +94,12 @@ export function Connect() {
                   className={cx("group block", !w.installUrl && "pointer-events-none")}
                   aria-disabled={!w.installUrl}
                 >
-                  <Card className="flex items-center gap-4 p-4 opacity-80 transition-colors group-hover:border-rust group-hover:opacity-100">
+                  <Card className="flex items-center gap-4 p-4 opacity-80 transition-colors group-hover:bg-surface-2">
                     <div className={cx("flex size-11 items-center justify-center rounded-xl opacity-60", BADGE[kind])}>
                       {kind === "huallet" ? <Mascot size={32} /> : <Wallet className="size-5" />}
                     </div>
                     <div className="flex-1">
-                      <div className="font-display text-lg font-semibold">{w.name}</div>
+                      <div className="text-lg font-semibold">{w.name}</div>
                       <div className="text-xs text-muted">{t("connect.notDetected")}</div>
                     </div>
                     <span className="flex items-center gap-1 text-sm font-medium text-muted">

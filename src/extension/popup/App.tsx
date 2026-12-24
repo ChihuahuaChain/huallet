@@ -75,7 +75,7 @@ function Splash() {
 function OpenInTab() {
   const t = useT();
   return (
-    <div className="paw-bg flex min-h-[inherit] flex-col items-center justify-center gap-4 p-6 text-center">
+    <div className="flex min-h-[inherit] flex-col items-center justify-center gap-4 p-6 text-center">
       <Mascot size={240} />
       <h1 className="text-2xl font-bold">
         {t("onboarding.welcomeTo")} Hua<span className="text-rust">llet</span>

@@ -86,7 +86,7 @@ export function LedgerDevicePickerHost() {
             <button
               key={d.id}
               onClick={() => finish(d)}
-              className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface p-3 text-left hover:bg-surface-2"
+              className="flex w-full items-center gap-3 rounded-2xl bg-surface p-4 text-left hover:bg-surface-2"
             >
               {d.transport === "usb" ? <Usb className="size-5" /> : <Bluetooth className="size-5" />}
               <div className="min-w-0 flex-1">

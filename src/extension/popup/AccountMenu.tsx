@@ -25,10 +25,11 @@ export function AccountMenu() {
   return (
     <div className="flex min-w-0 items-center gap-1">
       <Popover
+        align="left"
         trigger={(open) => (
-          <button className="flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-line bg-surface py-1.5 pl-1.5 pr-2 hover:bg-surface-2" aria-expanded={open}>
-            <AddressAvatar seed={current?.name ?? "?"} size={26} />
-            <span className="min-w-0 max-w-20 truncate text-sm font-semibold sm:max-w-28">{current?.name}</span>
+          <button className="flex h-11 min-w-0 max-w-full items-center gap-2.5 rounded-full pr-2" aria-expanded={open}>
+            <AddressAvatar seed={current?.name ?? "?"} size={34} />
+            <span className="min-w-0 max-w-28 truncate text-[17px] font-semibold sm:max-w-48">{current?.name}</span>
             {current && !current.backedUp && <ShieldAlert className="size-4 text-warning" aria-label={t("backup.notBackedUp")} />}
             <ChevronDown className="size-4 text-muted" />
           </button>
@@ -47,7 +48,7 @@ export function AccountMenu() {
                 )}
               </div>
             )}
-            <div className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted">{t("accounts.title")}</div>
+            <div className="px-2 pb-1 text-[13px] font-medium text-muted">{t("accounts.title")}</div>
             <div className="max-h-56 overflow-y-auto">
               {keys.map((k) => (
                 <button

@@ -25,7 +25,7 @@ function TransferProgress({ collector, tick }: { collector: FrameCollector; tick
     <div className="space-y-1.5" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={collector.received}>
       <div className="flex gap-1">
         {Array.from({ length: total }, (_, i) => (
-          <div key={i} className={cx("h-2 flex-1 rounded-full transition-colors", collector.has(i + 1) ? "bg-rust" : "bg-surface-2")} />
+          <div key={i} className={cx("h-2 flex-1 rounded-full transition-colors", collector.has(i + 1) ? "bg-fg" : "bg-fill")} />
         ))}
       </div>
       <p className="text-center text-sm font-semibold tabular">{t("transfer.import.progress", { received: collector.received, total })}</p>
@@ -126,7 +126,7 @@ export function ImportTransfer({ onKeys, onBack, confirmLabel }: { onKeys: (keys
     return (
       <div className="space-y-5">
         <div className="flex items-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-xl bg-huahua-300 text-ink">
+          <div className="flex size-11 items-center justify-center rounded-full bg-fill text-fg">
             <ShieldCheck className="size-5" />
           </div>
           <h2 className="text-xl font-semibold">{t("transfer.import.previewTitle", { n: keys.length })}</h2>
@@ -193,7 +193,7 @@ export function ImportTransfer({ onKeys, onBack, confirmLabel }: { onKeys: (keys
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-3">
-        <div className="flex size-11 items-center justify-center rounded-xl bg-huahua-300 text-ink">
+        <div className="flex size-11 items-center justify-center rounded-full bg-fill text-fg">
           <QrIcon className="size-5" />
         </div>
         <div>

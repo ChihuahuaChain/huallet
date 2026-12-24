@@ -169,7 +169,7 @@ function NfcReading({ label, onBack, onRequest }: { label: string; onBack: () =>
   return (
     <div className="flex flex-col items-center gap-4 py-2 text-center">
       <NfcPulse />
-      <div className="font-display text-2xl font-bold">{label}</div>
+      <div className="text-2xl font-bold">{label}</div>
       <p className="text-sm text-muted">{t("payreq.tapBody")}</p>
       {error && <Alert tone="warning">{error}</Alert>}
       <Button variant="secondary" block onClick={onBack}>{t("payreq.changeAmount")}</Button>
@@ -267,7 +267,7 @@ function NfcSharing({ uri, label, onEdit, onClose }: { uri: string; label: strin
     <div className="space-y-4">
       <div className="flex flex-col items-center gap-3 text-center">
         <NfcPulse />
-        <div className="font-display text-2xl font-bold">{label}</div>
+        <div className="text-2xl font-bold">{label}</div>
         <p className="text-sm text-muted">{t("payreq.receiveBody")}</p>
       </div>
       {!enabled && <Alert tone="warning">{t("payreq.nfcOff")}</Alert>}

@@ -68,7 +68,7 @@ export function ExportToPhoneFlow({ open, onClose }: { open: boolean; onClose: (
             </p>
             {codeShown && (
               <div className="rounded-xl bg-surface-2 p-3 text-center">
-                <div className="text-xs font-medium uppercase tracking-wide text-muted">{t("transfer.export.code")}</div>
+                <div className="text-[13px] font-medium text-muted">{t("transfer.export.code")}</div>
                 <div className="mt-1 select-all font-mono text-2xl font-bold tracking-widest">{transfer.code}</div>
               </div>
             )}

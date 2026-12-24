@@ -30,10 +30,11 @@ export const androidNfc: Nfc = {
   },
 };
 
-const nativeScreen = registerPlugin<{ setMaxBrightness(o: { on: boolean }): Promise<void> }>("HualletScreen");
+const nativeScreen = registerPlugin<{ setMaxBrightness(o: { on: boolean }): Promise<void>; setTheme(o: { dark: boolean }): Promise<void> }>("HualletScreen");
 
 export const androidScreen: Screen = {
   setMaxBrightness: (on) => nativeScreen.setMaxBrightness({ on }),
+  setTheme: (dark) => nativeScreen.setTheme({ dark }),
 };
 
 const nativeClipboard = registerPlugin<{ copySensitive(o: { text: string; clearAfterMs: number }): Promise<void> }>("HualletClipboard");

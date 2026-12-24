@@ -38,7 +38,7 @@ function ProposalCard({ p, chain }: { p: Proposal; chain: ChainInfo }) {
   const voting = p.status === "PROPOSAL_STATUS_VOTING_PERIOD";
   return (
     <Link to={`/governance/${encodeURIComponent(chain.chainId)}/${encodeURIComponent(p.id)}`} className="block">
-      <Card className="p-5 transition-colors hover:border-rust">
+      <Card className="p-5 transition-colors hover:bg-surface-2">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="font-mono text-muted">#{p.id}</span>
           <Badge tone={statusTone(p.status)}>{t(`gov.status.${p.status}` as MessageKey)}</Badge>

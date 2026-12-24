@@ -1,16 +1,15 @@
 @import "tailwindcss";
-@import "@fontsource/fredoka/500.css";
-@import "@fontsource/fredoka/600.css";
+@import "@fontsource-variable/inter/wght.css";
 @import "@fontsource/fredoka/700.css";
-@import "@fontsource/hanken-grotesk/400.css";
-@import "@fontsource/hanken-grotesk/500.css";
-@import "@fontsource/hanken-grotesk/600.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* The extension popup is 600px tall. */
+@custom-variant short (@media (max-height: 680px));
 
 @theme {
-  --font-display: "Fredoka", ui-rounded, system-ui, sans-serif;
-  --font-sans: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  /* The wordmark only; everything else is set in the text face. */
+  --font-brand: "Fredoka", ui-rounded, system-ui, sans-serif;
 
   --color-huahua-50: #fffbea;
   --color-huahua-100: #fff3c4;
@@ -22,8 +21,8 @@
   --color-coral: #fa7f5b;
   --color-rust: #d9603e;
   --color-rust-dark: #b54a2c;
-  --color-ink: #373636;
-  --color-ink-soft: #5b5857;
+  --color-ink: #1c1b1a;
+  --color-ink-soft: #3a3938;
   --color-sage: #7fae8a;
 
   --color-bg: var(--bg);
@@ -38,40 +37,61 @@
   --color-danger: var(--danger);
   --color-warning: var(--warning);
 
+  --color-fill: var(--fill);
+  --color-fill-2: var(--fill-2);
+  --color-bar: var(--bar);
+  --color-raised: var(--raised);
+  --color-rest: var(--rest);
+
+  --radius-lg: 0.75rem;
   --radius-xl: 1rem;
-  --radius-2xl: 1.25rem;
-  --shadow-card: 0 1px 0 rgb(55 54 54 / 0.04), 0 8px 24px -12px rgb(55 54 54 / 0.18);
-  --shadow-pop: 0 20px 50px -20px rgb(55 54 54 / 0.45);
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 2rem;
+  --shadow-card: var(--lift);
+  --shadow-pop: 0 0 0 1px var(--line), 0 24px 60px -20px rgb(0 0 0 / 0.35);
 }
 
 :root {
-  --bg: #fffbea;
-  --surface: #ffffff;
-  --surface-2: #fff6d6;
-  --line: #efe4c2;
-  --fg: #2e2d2d;
-  --muted: #6f6a60;
-  --accent: #fed62e;
-  --accent-fg: #2e2d2d;
-  --success: #2f8a4c;
-  --danger: #c2462a;
-  --warning: #b86e0a;
   color-scheme: light;
+  --bg: #f4f4f6;
+  --surface: #ffffff;
+  --surface-2: #f1f1f4;
+  --line: #e6e6ea;
+  --fg: #1c1b1a;
+  --muted: #66656b;
+  --accent: #fed62e;
+  --accent-fg: #1c1b1a;
+  --success: #1e7a3c;
+  --danger: #b3371c;
+  --warning: #8f5608;
+  /* Translucent greys, so controls sit equally well on the page and on a card. */
+  --fill: rgb(118 118 128 / 0.13);
+  --fill-2: rgb(118 118 128 / 0.22);
+  --bar: rgb(255 255 255 / 0.78);
+  --raised: #ffffff;
+  --rest: #b9b9bf;
+  --lift: 0 1px 2px rgb(28 27 26 / 0.04), 0 12px 32px -16px rgb(28 27 26 / 0.18);
 }
 
 [data-theme="dark"] {
-  --bg: #1d1b1a;
-  --surface: #282524;
-  --surface-2: #322e2c;
-  --line: #3f3a37;
-  --fg: #f6efe0;
-  --muted: #b3aa9a;
+  color-scheme: dark;
+  --bg: #0b0b0c;
+  --surface: #1a1a1c;
+  --surface-2: #28282b;
+  --line: #2f2f33;
+  --fg: #f5f5f7;
+  --muted: #a1a1a8;
   --accent: #fed62e;
-  --accent-fg: #2e2d2d;
+  --accent-fg: #1c1b1a;
   --success: #6cc788;
   --danger: #ff8a6b;
   --warning: #f0b35b;
-  color-scheme: dark;
+  --fill: rgb(140 140 150 / 0.22);
+  --fill-2: rgb(140 140 150 / 0.34);
+  --bar: rgb(38 38 41 / 0.76);
+  --raised: #4a4a4f;
+  --rest: #5c5c63;
+  --lift: 0 0 0 transparent;
 }
 
 html,
@@ -85,23 +105,25 @@ body {
   color: var(--fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "ss01";
+  letter-spacing: -0.011em;
 }
 
 h1,
 h2,
 h3,
 .font-display {
-  font-family: var(--font-display);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.03em;
+}
+
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
 }
 
 .tabular {
   font-variant-numeric: tabular-nums;
-}
-
-.paw-bg {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='%23373636' fill-opacity='0.05'%3E%3Cellipse cx='32' cy='38' rx='9' ry='7'/%3E%3Ccircle cx='21' cy='28' r='3.5'/%3E%3Ccircle cx='28' cy='22' r='3.5'/%3E%3Ccircle cx='36' cy='22' r='3.5'/%3E%3Ccircle cx='43' cy='28' r='3.5'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 .secret-blur {
@@ -109,9 +131,28 @@ h3,
   user-select: none;
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-rust);
-  outline-offset: 2px;
+/* Layered, so that utilities on an element can override both. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--fg);
+    outline-offset: 2px;
+  }
+}
+@layer components {
+  .link {
+    @apply font-semibold text-fg underline decoration-rest decoration-1 underline-offset-4 hover:decoration-fg;
+  }
+  .field {
+    @apply h-12 w-full rounded-xl border-0 bg-fill px-3.5 text-[15px] text-fg placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-inset focus:ring-fg/80 disabled:opacity-60;
+  }
+  /* The two arrow heads of a menu, drawn in a grey that reads on both themes. */
+  .field-select {
+    @apply appearance-none pr-8;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2385858c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 6.2 3-3 3 3m0 3.6-3 3-3-3'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.625rem center;
+    background-size: 1rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -162,18 +203,22 @@ html[data-view="mobile"] #root > :not(.app-shell) {
 html[data-view="mobile"] .app-shell header {
   padding-top: var(--sat);
 }
-html[data-view="mobile"] .app-shell > nav {
-  padding-bottom: var(--sab);
-  padding-left: var(--sal);
-  padding-right: var(--sar);
+html[data-view="mobile"] .tab-bar {
+  bottom: calc(0.875rem + var(--sab));
 }
 html[data-view="mobile"] .app-shell-body {
-  padding-bottom: calc(5rem + var(--sab));
+  padding-bottom: calc(6.5rem + var(--sab));
 }
 html[data-view="mobile"] .modal-sheet {
   max-height: calc(92vh - var(--sat));
-  padding-bottom: var(--sab);
+  margin-bottom: var(--sab);
 }
+
+/* Sheets rise from the bottom edge; the veil behind them fades in. */
+@keyframes sheet-up { from { transform: translateY(48px); opacity: 0; } }
+@keyframes veil-in { from { opacity: 0; } }
+.modal-sheet { animation: sheet-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.modal-veil { animation: veil-in 0.2s ease-out; }
 
 /* Swiping between tabs slides the new page in from the side it came from. */
 @keyframes swipe-in-left { from { transform: translateX(28px); opacity: 0.4; } }

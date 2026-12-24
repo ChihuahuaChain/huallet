@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Amount, Fiat } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
 import { SortSelect } from "@/components/SortSelect";
@@ -19,7 +19,6 @@ const STAKE_SORTS = ["default", "nameAsc", "nameDesc", "staked", "rewards", "apr
 export function StakeOverview() {
   const t = useT();
   const locale = useLocale();
-  const navigate = useNavigate();
   const { chains, unsupported } = useAccountChains();
   const overview = useStakingOverview(chains);
   const prices = usePrices(chains.map((c) => stakeCurrencyOf(c).coinGeckoId ?? "")).data ?? {};
@@ -52,77 +51,70 @@ export function StakeOverview() {
     <div className="space-y-6">
       <PageHeader title={t("stake.title")} subtitle={t("stake.subtitle")} />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card className="p-5">
-          <div className="text-sm text-muted">{t("stake.totalStaked")}</div>
-          <div className="mt-1 font-display text-3xl font-bold"><Fiat value={totalStaked} /></div>
-        </Card>
-        <Card className="p-5">
-          <div className="text-sm text-muted">{t("stake.totalRewards")}</div>
-          <div className="mt-1 font-display text-3xl font-bold"><Fiat value={totalRewards} /></div>
-        </Card>
-      </div>
+      <Card className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 p-5">
+        <div className="min-w-0">
+          <div className="text-[15px] text-muted">{t("stake.totalStaked")}</div>
+          <div className="mt-0.5 truncate text-[2.75rem] font-bold leading-[1.15] tracking-[-0.045em]"><Fiat value={totalStaked} /></div>
+        </div>
+        <div className="flex w-full items-baseline justify-between gap-3 border-t border-line pt-4 text-[15px] sm:w-auto sm:flex-col sm:items-end sm:gap-0.5 sm:border-0 sm:pt-0">
+          <span className="text-muted">{t("stake.totalRewards")}</span>
+          <span className="font-semibold sm:text-xl"><Fiat value={totalRewards} /></span>
+        </div>
+      </Card>
 
       <UnsupportedChainsNote chains={unsupported} />
       <UnreadableStakingNote staking={overview} />
       <NymStakeEntry chains={chains} />
 
-      <div className="flex justify-end">
-        <SortSelect value={sort} onChange={setSort} options={STAKE_SORTS.map((v) => ({ value: v, label: t(`sort.${v}`) }))} />
-      </div>
-      <Card className="overflow-hidden">
-        <div className="hidden grid-cols-[1.5fr_0.7fr_1fr_1fr_auto] gap-4 border-b border-line px-5 py-3 text-xs font-medium uppercase tracking-wide text-muted md:grid">
-          <span>{t("stake.chain")}</span>
-          <span>{t("stake.apr")}</span>
-          <span>{t("stake.staked")}</span>
-          <span>{t("stake.rewards")}</span>
-          <span className="w-60" />
+      <section className="space-y-3">
+        <div className="flex h-9 items-center justify-between gap-3 px-1">
+          <h2 className="text-xl font-bold">{t("nav.chains")}</h2>
+          <SortSelect value={sort} onChange={setSort} options={STAKE_SORTS.map((v) => ({ value: v, label: t(`sort.${v}`) }))} />
         </div>
-        <div className="divide-y divide-line">
+        <Card className="p-1">
           {rows.map(({ s, i }) => {
             const cur = stakeCurrencyOf(s.chain);
             return (
-              <div
-                key={s.chain.chainId}
-                className="grid cursor-pointer grid-cols-[1fr_auto] items-center gap-3 px-5 py-4 hover:bg-surface-2/60 md:grid-cols-[1.5fr_0.7fr_1fr_1fr_auto] md:gap-4"
-                onClick={() => navigate(`/stake/${encodeURIComponent(s.chain.chainId)}`)}
-              >
-                <div className="flex items-center gap-3">
-                  <TokenIcon src={s.chain.chainSymbolImageUrl} symbol={s.chain.chainName} />
-                  <div>
-                    <div className="font-semibold">{s.chain.chainName}</div>
-                    <div className="text-xs text-muted">{cur.coinDenom}</div>
+              <div key={s.chain.chainId} className="rounded-xl hover:bg-surface-2">
+                <Link to={`/stake/${encodeURIComponent(s.chain.chainId)}`} className="flex items-center gap-3 p-3" aria-label={`${s.chain.chainName}: ${t("stake.manage")}`}>
+                  <TokenIcon src={s.chain.chainSymbolImageUrl} symbol={s.chain.chainName} size={38} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold">{s.chain.chainName}</div>
+                    <div className="text-[13px] text-muted">
+                      {cur.coinDenom}
+                      {!!s.apr && <> · {t("stake.apr")} <span className="font-semibold text-success">{formatPercent(s.apr, locale, 1)}</span></>}
+                    </div>
                   </div>
-                </div>
-                <div className="hidden text-sm font-semibold text-success md:block">
-                  {s.apr === undefined ? <Skeleton className="h-4 w-12" /> : s.apr === null ? "—" : formatPercent(s.apr, locale, 1)}
-                </div>
-                <div className="hidden md:block">
-                  {s.isLoading ? <Skeleton className="h-4 w-24" /> : s.failed ? <span className="text-sm text-warning">{t("stake.unavailable")}</span> : <Amount amount={s.staked} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="text-sm font-semibold" />}
-                  <div className="text-xs text-muted"><Fiat value={fiat(s.staked, i)} /></div>
-                </div>
-                <div className="hidden md:block">
-                  {s.isLoading ? <Skeleton className="h-4 w-20" /> : <Amount amount={s.rewards} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="text-sm" />}
-                  <div className="text-xs text-muted"><Fiat value={fiat(s.rewards, i)} /></div>
-                </div>
-                <div className="flex w-auto flex-wrap items-center justify-end gap-2 md:w-60 md:flex-nowrap" onClick={(e) => e.stopPropagation()}>
-                  <Button size="sm" variant="secondary" disabled={s.rewards === 0n} onClick={() => claimAll(s, t("stake.claimTitle", { chain: s.chain.chainName }))}>
-                    {t("stake.claim")}
-                  </Button>
-                  <RestakeRewardsButton staking={s} variant="secondary" />
-                  <Button size="sm" variant="ghost" onClick={() => navigate(`/stake/${encodeURIComponent(s.chain.chainId)}`)} aria-label={t("stake.manage")}>
-                    <ChevronRight className="size-4" />
-                  </Button>
-                </div>
-                <div className="col-span-2 flex justify-between text-sm md:hidden">
-                  <span className="text-muted">{t("stake.staked")}: <Amount amount={s.staked} decimals={cur.coinDecimals} className="font-semibold text-fg" /></span>
-                  <span className="font-semibold text-success">{s.apr ? formatPercent(s.apr, locale, 1) : ""}</span>
-                </div>
+                  <div className="min-w-0 text-right">
+                    {s.isLoading ? (
+                      <Skeleton className="h-4 w-20" />
+                    ) : s.failed ? (
+                      <span className="text-sm text-warning">{t("stake.unavailable")}</span>
+                    ) : s.staked > 0n ? (
+                      <>
+                        <Amount amount={s.staked} decimals={cur.coinDecimals} className="block truncate font-semibold" />
+                        <div className="text-[13px] text-muted"><Fiat value={fiat(s.staked, i)} /></div>
+                      </>
+                    ) : null}
+                  </div>
+                  <ChevronRight className="size-4 shrink-0 text-muted" />
+                </Link>
+                {s.rewards > 0n && (
+                  <div className="flex flex-wrap items-center gap-1.5 pb-3 pl-[3.875rem] pr-3">
+                    <span className="mr-auto min-w-0 text-[13px] text-muted">
+                      {t("stake.rewards")} <Amount amount={s.rewards} decimals={cur.coinDecimals} className="font-semibold text-fg" />
+                    </span>
+                    <Button size="sm" variant="secondary" onClick={() => claimAll(s, t("stake.claimTitle", { chain: s.chain.chainName }))}>
+                      {t("stake.claim")}
+                    </Button>
+                    <RestakeRewardsButton staking={s} />
+                  </div>
+                )}
               </div>
             );
           })}
-        </div>
-      </Card>
+        </Card>
+      </section>
     </div>
   );
 }

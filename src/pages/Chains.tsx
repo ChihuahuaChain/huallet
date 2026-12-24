@@ -284,7 +284,7 @@ function ChainPreview({ chain, onBack, onConfirm }: { chain: ChainInfo; onBack: 
       <div className="flex items-center gap-3">
         <TokenIcon src={chain.chainSymbolImageUrl} symbol={chain.chainName} size={44} />
         <div>
-          <div className="font-display text-lg font-semibold">{chain.chainName}</div>
+          <div className="text-lg font-semibold">{chain.chainName}</div>
           <div className="text-sm text-muted">{chain.chainId}</div>
         </div>
       </div>
@@ -309,7 +309,7 @@ function ChainPreview({ chain, onBack, onConfirm }: { chain: ChainInfo; onBack: 
         {t("chains.trustBody")}
       </Alert>
       <label className="flex cursor-pointer items-start gap-3 text-sm">
-        <input type="checkbox" className="mt-0.5 size-4 accent-rust" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+        <input type="checkbox" className="mt-0.5 size-4 accent-fg" checked={ack} onChange={(e) => setAck(e.target.checked)} />
         <span>{t("chains.trustAck")}</span>
       </label>
       <div className="flex gap-2">

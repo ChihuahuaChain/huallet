@@ -5,7 +5,7 @@ import { Amount, Fiat } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
 import { SortSelect } from "@/components/SortSelect";
 import { requestTx } from "@/components/TxModal";
-import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Monogram, Select, Skeleton, Tabs, TokenIcon, cx } from "@/components/ui";
+import { Alert, Badge, Button, Card, EmptyState, Field, Input, Modal, Monogram, Select, Skeleton, Tabs, TokenIcon, cx } from "@/components/ui";
 import {
   useAddress,
   useApr,
@@ -63,6 +63,17 @@ function safeUrl(u?: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** How much of the unbonding period has passed. */
+function UnbondingProgress({ completes, seconds }: { completes: string; seconds: number }) {
+  const left = Math.max(0, (new Date(completes).getTime() - Date.now()) / 1000);
+  const done = seconds > 0 ? Math.min(100, Math.max(2, (1 - left / seconds) * 100)) : 100;
+  return (
+    <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-fill">
+      <div className="h-full rounded-full bg-fg" style={{ width: `${done}%` }} />
+    </div>
+  );
 }
 
 const VALIDATOR_SORTS = ["power", "commission", "nameAsc", "nameDesc"] as const;
@@ -154,8 +165,8 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
 
   return (
     <div className="space-y-6">
-      <Link to="/stake" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="size-4" /> {t("stake.title")}
+      <Link to="/stake" className="mb-3 inline-flex h-9 items-center gap-1.5 px-1 text-[15px] font-medium text-muted hover:text-fg">
+        <ArrowLeft className="size-[18px]" /> {t("stake.title")}
       </Link>
       <PageHeader
         title={
@@ -174,35 +185,33 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
 
       <NymStakeEntry chains={[chain]} />
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card className="p-5">
-          <div className="text-sm text-muted">{t("stake.available")}</div>
-          <Amount amount={available} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="mt-1 block truncate text-2xl font-semibold" />
-          <Fiat value={fiat(available)} className="text-sm text-muted" />
-        </Card>
-        <Card className="p-5">
-          <div className="text-sm text-muted">{t("stake.staked")}</div>
-          <Amount amount={totalStaked} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="mt-1 block truncate text-2xl font-semibold" />
-          <Fiat value={fiat(totalStaked)} className="text-sm text-muted" />
-        </Card>
-        <Card className="bg-huahua-300/25 p-5 dark:bg-surface">
-          <div className="text-sm text-muted">{t("stake.rewards")}</div>
-          <Amount amount={totalRewards} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="mt-1 block truncate text-2xl font-semibold" />
-          <Fiat value={fiat(totalRewards)} className="text-sm text-muted" />
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" disabled={validatorsWithRewards.length === 0} onClick={() => claim(validatorsWithRewards)}>
-              {t("stake.claimAll")}
-            </Button>
-            <Button size="sm" variant="secondary" disabled={restakeable.length === 0} onClick={() => claimRestake(restakeable.map((r) => r.validator))}>
-              {t("stake.claimRestakeAll")}
-            </Button>
+      <Card className="p-5">
+        <div className="text-[15px] text-muted">{t("stake.staked")}</div>
+        <Amount amount={totalStaked} decimals={cur.coinDecimals} className="mt-0.5 block truncate text-4xl font-bold leading-tight tracking-[-0.045em]" />
+        <div className="text-[15px] text-muted">{cur.coinDenom}{price !== undefined && <> · <Fiat value={fiat(totalStaked)} /></>}</div>
+        <dl className="mt-4 space-y-2 border-t border-line pt-4 text-[15px]">
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted">{t("stake.available")}</dt>
+            <dd className="truncate font-semibold"><Amount amount={available} decimals={cur.coinDecimals} symbol={cur.coinDenom} /></dd>
           </div>
-        </Card>
-      </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted">{t("stake.rewards")}</dt>
+            <dd className="truncate font-semibold"><Amount amount={totalRewards} decimals={cur.coinDecimals} symbol={cur.coinDenom} /></dd>
+          </div>
+        </dl>
+        <div className="mt-4 flex flex-wrap gap-2 *:flex-1 sm:max-w-md">
+          <Button variant="secondary" disabled={validatorsWithRewards.length === 0} onClick={() => claim(validatorsWithRewards)}>
+            {t("stake.claimAll")}
+          </Button>
+          <Button disabled={restakeable.length === 0} onClick={() => claimRestake(restakeable.map((r) => r.validator))}>
+            {t("stake.claimRestakeAll")}
+          </Button>
+        </div>
+      </Card>
 
-      <Card>
-        <CardHeader title={t("stake.myDelegations")} />
-        <div className="divide-y divide-line p-2">
+      <section className="space-y-3">
+        <h2 className="px-1 text-xl font-bold">{t("stake.myDelegations")}</h2>
+        <Card className="p-1">
           {delegations.isLoading && <Skeleton className="m-3 h-12" />}
           {!delegations.isLoading && myDelegations.length === 0 && (
             <EmptyState title={t("stake.noDelegations")}>{t("stake.noDelegationsBody", { symbol: cur.coinDenom })}</EmptyState>
@@ -214,33 +223,38 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
             const op = operatorByValoper.get(valoper);
             const active = restakeActive(valoper);
             return (
-              <div key={valoper} className="px-3 py-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <ValidatorAvatar moniker={v?.description.moniker ?? "?"} logo={logos.data?.[valoper]} />
+              <div key={valoper} className="p-3">
+                <div className="flex items-center gap-3">
+                  <ValidatorAvatar moniker={v?.description.moniker ?? "?"} logo={logos.data?.[valoper]} size={38} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 font-semibold">
                       <span className="truncate">{v?.description.moniker ?? valoper}</span>
                       {v?.jailed && <Badge tone="danger" className="shrink-0 whitespace-nowrap">{t("stake.jailed")}</Badge>}
                       {v && v.status !== "BOND_STATUS_BONDED" && !v.jailed && <Badge tone="warning" className="shrink-0 whitespace-nowrap">{t("stake.inactive")}</Badge>}
                     </div>
-                    <div className="text-xs text-muted">
-                      {t("stake.rewards")}: <Amount amount={r} decimals={cur.coinDecimals} symbol={cur.coinDenom} />
-                    </div>
+                    <Amount amount={d.balance.amount} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="block truncate text-[13px] text-muted" />
                   </div>
-                  <Amount amount={d.balance.amount} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="font-semibold" />
-                  <div className="flex w-full flex-wrap gap-1.5 sm:w-auto">
-                    {v && !v.jailed && <Button size="sm" onClick={() => setAction({ mode: "delegate", validator: v })}>{t("stake.delegate")}</Button>}
-                    {v && <Button size="sm" variant="secondary" onClick={() => setAction({ mode: "undelegate", validator: v })}>{t("stake.undelegate")}</Button>}
-                    {v && <Button size="sm" variant="secondary" onClick={() => setAction({ mode: "redelegate", validator: v })}>{t("stake.redelegate")}</Button>}
-                    <Button size="sm" variant="ghost" disabled={r === 0n} onClick={() => claim([valoper])}>{t("stake.claim")}</Button>
+                  {/* Delegate, undelegate and redelegate are tabs of the same sheet. */}
+                  {v && (
+                    <Button size="sm" variant="secondary" className="shrink-0" onClick={() => setAction({ mode: v.jailed ? "undelegate" : "delegate", validator: v })}>
+                      {t("stake.manage")}
+                    </Button>
+                  )}
+                </div>
+                {r > 0n && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-[3.125rem]">
+                    <span className="mr-auto text-[13px] text-muted">
+                      {t("stake.rewards")} <Amount amount={r} decimals={cur.coinDecimals} className="font-semibold text-fg" />
+                    </span>
+                    <Button size="sm" variant="ghost" onClick={() => claim([valoper])}>{t("stake.claim")}</Button>
                     {!active && (
                       <Button size="sm" variant="ghost" disabled={restakeAmountOf(r) === 0n} onClick={() => claimRestake([valoper])}>{t("stake.claimRestake")}</Button>
                     )}
                   </div>
-                </div>
+                )}
                 {/* Auto-compound bots send the standard delegate message, which an epoched chain rejects. Keep the row only to revoke. */}
                 {op && (active || !epoched) && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-xs">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 py-1.5 pl-3 pr-1.5 text-[13px]">
                     <Repeat className="size-3.5 text-muted" />
                     <span className="font-medium">{t("stake.autocompound")}</span>
                     {active ? (
@@ -251,7 +265,7 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
                     <div className="ml-auto flex items-center gap-2">
                       <Button
                         size="sm"
-                        variant={active ? "secondary" : "primary"}
+                        variant="secondary"
                         onClick={() => setRestake({ operator: op, valoper, active })}
                       >
                         {active ? t("stake.autocompoundDisable") : t("stake.autocompoundEnable")}
@@ -262,59 +276,66 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
               </div>
             );
           })}
-        </div>
-      </Card>
+        </Card>
+      </section>
 
       {(unbondings.data?.length ?? 0) > 0 && (
-        <Card>
-          <CardHeader title={t("stake.unbonding")} subtitle={t("stake.unbondingBody")} />
-          <div className="divide-y divide-line p-2">
+        <section className="space-y-3">
+          <div className="px-1">
+            <h2 className="text-xl font-bold">{t("stake.unbonding")}</h2>
+            <p className="mt-0.5 text-sm text-muted">{t("stake.unbondingBody")}</p>
+          </div>
+          <Card className="p-1">
             {unbondings.data!.flatMap((u) =>
               u.entries.map((e, i) => (
-                <div key={`${u.validator_address}-${i}`} className="flex items-center gap-3 px-3 py-3">
-                  <Clock className="size-5 text-muted" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold">{byAddr.get(u.validator_address)?.description.moniker ?? u.validator_address}</div>
-                    <div className="text-xs text-muted" title={formatDateTime(e.completion_time, locale)}>
-                      {t("stake.completes", { when: timeUntil(e.completion_time, locale) })}
-                    </div>
+                <div key={`${u.validator_address}-${i}`} className="space-y-2.5 p-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="truncate font-semibold">{byAddr.get(u.validator_address)?.description.moniker ?? u.validator_address}</span>
+                    <Amount amount={e.balance} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="shrink-0 font-semibold" />
                   </div>
-                  <Amount amount={e.balance} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="font-semibold" />
+                  {info.data && <UnbondingProgress completes={e.completion_time} seconds={info.data.unbondingTimeSeconds} />}
+                  <div className="text-[13px] text-muted" title={formatDateTime(e.completion_time, locale)}>
+                    {t("stake.completes", { when: timeUntil(e.completion_time, locale) })}
+                  </div>
                 </div>
               )),
             )}
-          </div>
-        </Card>
+          </Card>
+        </section>
       )}
 
-      <Card>
-        <CardHeader title={t("stake.validators")} subtitle={t("stake.validatorsBody")} />
-        <div className="flex flex-wrap items-center gap-2 px-5 pt-4">
+      <section className="space-y-3">
+        <div className="px-1">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="min-w-0 text-xl font-bold">{t("stake.validators")}</h2>
+            <SortSelect
+              value={sort}
+              onChange={setSort}
+              options={[
+                { value: "power", label: t("stake.sort.power") },
+                { value: "commission", label: t("stake.sort.commission") },
+                { value: "nameAsc", label: t("sort.nameAsc") },
+                { value: "nameDesc", label: t("sort.nameDesc") },
+              ]}
+            />
+          </div>
+          <p className="mt-0.5 text-sm text-muted">{t("stake.validatorsBody")}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <Tabs value={filter} onChange={setFilter} items={[{ value: "active", label: t("stake.active") }, { value: "inactive", label: t("stake.inactive") }]} />
           <div className="min-w-48 flex-1">
-            <Input className="h-9" placeholder={t("stake.searchValidator")} value={search} onChange={(e) => setSearch(e.target.value)} right={<Search className="mr-2 size-4 text-muted" />} />
+            <Input className="h-10" placeholder={t("stake.searchValidator")} value={search} onChange={(e) => setSearch(e.target.value)} right={<Search className="mr-2 size-4 text-muted" />} />
           </div>
-          <SortSelect
-            className="h-9 w-auto! min-w-40"
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: "power", label: t("stake.sort.power") },
-              { value: "commission", label: t("stake.sort.commission") },
-              { value: "nameAsc", label: t("sort.nameAsc") },
-              { value: "nameDesc", label: t("sort.nameDesc") },
-            ]}
-          />
         </div>
-        <div className="mt-2 divide-y divide-line p-2">
+        <Card className="p-1">
           {validators.isLoading && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="m-3 h-12" />)}
           {list.map((v) => {
             const power = totalPower > 0n ? Number((BigInt(v.tokens) * 100_000n) / totalPower) / 1000 : 0;
             const r = rank.get(v.operator_address);
             const web = safeUrl(v.description.website);
             return (
-              <div key={v.operator_address} className="flex items-center gap-2.5 px-2 py-3 sm:gap-3 sm:px-3">
-                <span className="w-6 shrink-0 text-right text-xs text-muted tabular sm:w-7">{r ?? "—"}</span>
+              <div key={v.operator_address} className="flex items-center gap-2.5 py-3 pl-1 pr-3 sm:gap-3">
+                <span className="w-7 shrink-0 text-right text-[13px] text-muted tabular">{r ?? "—"}</span>
                 <ValidatorAvatar moniker={v.description.moniker} logo={logos.data?.[v.operator_address]} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
@@ -334,15 +355,15 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
                 </div>
                 {/* A jailed validator earns nothing and can be slashed again: no new stake, only exits. */}
                 {!v.jailed && (
-                  <Button size="sm" className="shrink-0" variant={filter === "active" ? "primary" : "secondary"} onClick={() => setAction({ mode: "delegate", validator: v })}>
+                  <Button size="sm" className="shrink-0" variant="secondary" onClick={() => setAction({ mode: "delegate", validator: v })}>
                     {t("stake.delegate")}
                   </Button>
                 )}
               </div>
             );
           })}
-        </div>
-      </Card>
+        </Card>
+      </section>
 
       {action && address && (
         <StakeModal
@@ -517,13 +538,13 @@ function StakeModal({
         {tabs.length > 1 && <Tabs value={mode} onChange={(m) => { setMode(m); setAmount(""); }} items={tabs} />}
 
         <div className="grid grid-cols-2 gap-3 text-sm">
-          <div className="rounded-xl bg-surface-2 p-3">
+          <div className="min-w-0 rounded-xl bg-surface-2 p-3">
             <div className="text-xs text-muted">{t("stake.commission")}</div>
             <div className="font-semibold">{formatPercent(commission, locale, 2)}</div>
           </div>
-          <div className="rounded-xl bg-surface-2 p-3">
+          <div className="min-w-0 rounded-xl bg-surface-2 p-3">
             <div className="text-xs text-muted">{t("stake.yourDelegation")}</div>
-            <Amount amount={delegated} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="font-semibold" />
+            <Amount amount={delegated} decimals={cur.coinDecimals} symbol={cur.coinDenom} className="block truncate font-semibold" />
           </div>
         </div>
 

@@ -35,7 +35,7 @@ const ja: Record<string, string> = {
   "sort.rewards": "報酬",
   "sort.apr": "APR",
 
-  "nav.dashboard": "ダッシュボード",
+  "nav.dashboard": "ホーム",
   "nav.stake": "ステーキング",
   "nav.swap": "スワップ",
   "nav.send": "送信",
@@ -279,8 +279,6 @@ const ja: Record<string, string> = {
   "backup.title": "「{name}」をバックアップ",
   "backup.done": "バックアップを確認しました。いい子だね！",
 
-  "dashboard.title": "ダッシュボード",
-  "dashboard.subtitle": "有効なすべてのチェーンにわたるあなたのポートフォリオ。",
   "dashboard.total": "合計残高",
   "dashboard.available": "利用可能",
   "dashboard.staked": "ステーキング済み",
@@ -300,6 +298,8 @@ const ja: Record<string, string> = {
   "assets.ibc": "IBC",
   "assets.hide": "非表示",
   "assets.unhide": "再表示",
+  "assets.choose": "非表示にするトークンを選択",
+  "assets.options": "リストのオプション",
 
   "stake.title": "ステーキング",
   "stake.subtitle": "バリデータに委任して報酬を獲得します。トークンの管理権はあなたが保持します。",
@@ -426,7 +426,7 @@ const ja: Record<string, string> = {
   "receive.title": "受け取る",
   "receive.subtitle": "アドレスを共有してトークンを受け取ります。",
   "receive.explorer": "エクスプローラー",
-  "receive.alias": "エイリアス",
+  "receive.yourDogtag": "{chain} の dogtag",
   "receive.getAlias": "dogtag を取得",
   "receive.manageDogtag": "dogtag を管理",
   "receive.warning": "このアドレスには{chain}上のアセットのみを送ってください。\n他のチェーンのトークンにはIBCを使用してください。",

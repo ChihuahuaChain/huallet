@@ -96,12 +96,12 @@ export function OsmosisSwapPanel({ chain }: { chain: ChainInfo }) {
       <form onSubmit={submit} className="space-y-3">
         <SlippageControl value={slippageBps} onChange={setSlippageBps} />
 
-        <div className="rounded-2xl border border-line bg-surface-2/50 p-4">
+        <div className="rounded-[1.125rem] bg-surface-2 p-4">
           <div className="flex items-center justify-between text-xs text-muted">
             <span>{t("swap.youPay")}</span>
             {fromAsset && (
               <button type="button" onClick={() => setAmount(fromBaseUnits(max, fromAsset.coinDecimals))} className="hover:text-fg">
-                {t("send.available")}: <Amount amount={balance} decimals={fromAsset.coinDecimals} /> · <span className="font-semibold text-rust">{t("common.max")}</span>
+                {t("send.available")}: <Amount amount={balance} decimals={fromAsset.coinDecimals} /> · <span className="font-semibold text-fg">{t("common.max")}</span>
               </button>
             )}
           </div>
@@ -126,14 +126,14 @@ export function OsmosisSwapPanel({ chain }: { chain: ChainInfo }) {
               setTo(from);
               setAmount("");
             }}
-            className="relative z-10 rounded-xl border-4 border-surface bg-accent p-1.5 text-accent-fg hover:bg-huahua-400"
+            className="relative z-10 grid size-11 place-items-center rounded-full border-4 border-surface bg-surface-2 hover:bg-line"
             aria-label={t("swap.flip")}
           >
             <ArrowDown className="size-4" />
           </button>
         </div>
 
-        <div className="rounded-2xl border border-line bg-surface-2/50 p-4">
+        <div className="rounded-[1.125rem] bg-surface-2 p-4">
           <div className="text-xs text-muted">{t("swap.youReceive")}</div>
           <div className="mt-2 flex items-center gap-3">
             <div className="tabular min-w-0 flex-1 truncate text-3xl font-semibold">

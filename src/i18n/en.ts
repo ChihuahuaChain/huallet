@@ -34,7 +34,7 @@ export const en = {
   "sort.rewards": "Rewards",
   "sort.apr": "APR",
 
-  "nav.dashboard": "Dashboard",
+  "nav.dashboard": "Home",
   "nav.stake": "Stake",
   "nav.swap": "Swap",
   "nav.send": "Send",
@@ -319,8 +319,6 @@ export const en = {
   "backup.title": "Back up \"{name}\"",
   "backup.done": "Backup verified. Good dog!",
 
-  "dashboard.title": "Dashboard",
-  "dashboard.subtitle": "Your portfolio across all enabled chains.",
   "dashboard.total": "Total balance",
   "dashboard.available": "Available",
   "dashboard.staked": "Staked",
@@ -340,6 +338,8 @@ export const en = {
   "assets.ibc": "IBC",
   "assets.hide": "Hide",
   "assets.unhide": "Unhide",
+  "assets.choose": "Choose hidden tokens",
+  "assets.options": "List options",
 
   "stake.title": "Stake",
   "stake.subtitle": "Earn rewards by delegating to validators. You keep custody of your tokens.",
@@ -466,7 +466,7 @@ export const en = {
   "receive.title": "Receive",
   "receive.subtitle": "Share your address to receive tokens.",
   "receive.explorer": "Explorer",
-  "receive.alias": "Alias",
+  "receive.yourDogtag": "Your dogtag on {chain}",
   "receive.getAlias": "Get a dogtag",
   "receive.manageDogtag": "Manage dogtag",
   "receive.warning": "Only send assets on {chain} to this address.\nUse IBC for tokens on other chains.",

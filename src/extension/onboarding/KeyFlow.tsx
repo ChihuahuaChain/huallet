@@ -50,42 +50,42 @@ export function KeyFlow({
         {/* First on the phone: most people set Huallet up on the computer first. */}
         {canTransfer && (
           <button onClick={() => setStep("transfer")} className="group text-left sm:col-span-2">
-            <Card className="flex h-full items-center gap-4 p-5 transition-colors group-hover:border-rust">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-huahua-300 text-ink">
+            <Card className="flex h-full items-center gap-4 p-5 transition-colors group-hover:bg-surface-2">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-fill text-fg">
                 <MonitorSmartphone className="size-5" />
               </div>
               <div>
-                <div className="font-display text-lg font-semibold">{t("transfer.import.choose")}</div>
+                <div className="text-lg font-semibold">{t("transfer.import.choose")}</div>
                 <p className="mt-0.5 text-sm text-muted">{t("transfer.import.chooseBody")}</p>
               </div>
             </Card>
           </button>
         )}
         <button onClick={() => setStep("show")} className="group text-left">
-          <Card className="h-full p-5 transition-colors group-hover:border-rust">
-            <div className="mb-3 flex size-11 items-center justify-center rounded-xl bg-huahua-300 text-ink">
+          <Card className="h-full p-5 transition-colors group-hover:bg-surface-2">
+            <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-accent text-accent-fg">
               <Sparkles className="size-5" />
             </div>
-            <div className="font-display text-lg font-semibold">{t("onboarding.choose.create")}</div>
+            <div className="text-lg font-semibold">{t("onboarding.choose.create")}</div>
             <p className="mt-1 text-sm text-muted">{t("onboarding.choose.createBody")}</p>
           </Card>
         </button>
         <button onClick={() => setStep("import")} className="group text-left">
-          <Card className="h-full p-5 transition-colors group-hover:border-rust">
-            <div className="mb-3 flex size-11 items-center justify-center rounded-xl bg-coral/80 text-ink">
+          <Card className="h-full p-5 transition-colors group-hover:bg-surface-2">
+            <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-fill text-fg">
               <Download className="size-5" />
             </div>
-            <div className="font-display text-lg font-semibold">{t("onboarding.choose.import")}</div>
+            <div className="text-lg font-semibold">{t("onboarding.choose.import")}</div>
             <p className="mt-1 text-sm text-muted">{t("onboarding.choose.importBody")}</p>
           </Card>
         </button>
         <button onClick={() => setStep("ledger")} className="group text-left sm:col-span-2">
-          <Card className="flex h-full items-center gap-4 p-5 transition-colors group-hover:border-rust">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-ink text-huahua-50 dark:bg-huahua-50 dark:text-ink">
+          <Card className="flex h-full items-center gap-4 p-5 transition-colors group-hover:bg-surface-2">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-fill text-fg">
               <Usb className="size-5" />
             </div>
             <div>
-              <div className="font-display text-lg font-semibold">{t("ledger.choose")}</div>
+              <div className="text-lg font-semibold">{t("ledger.choose")}</div>
               <p className="mt-0.5 text-sm text-muted">{t("ledger.chooseBody")}</p>
             </div>
           </Card>

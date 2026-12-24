@@ -86,7 +86,7 @@ export function LedgerConnect({ onNext, onBack }: { onNext: (k: Omit<NewKey, "na
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-3">
-        <div className="flex size-11 items-center justify-center rounded-xl bg-ink text-huahua-50 dark:bg-huahua-50 dark:text-ink">
+        <div className="flex size-11 items-center justify-center rounded-full bg-fill text-fg">
           <Usb className="size-5" />
         </div>
         <div>
@@ -105,7 +105,7 @@ export function LedgerConnect({ onNext, onBack }: { onNext: (k: Omit<NewKey, "na
       </ol>
 
       <div>
-        <button type="button" className="text-sm font-medium text-rust hover:underline" onClick={() => setAdvanced((a) => !a)}>
+        <button type="button" className="text-sm link" onClick={() => setAdvanced((a) => !a)}>
           {advanced ? t("onboarding.import.hideAdvanced") : t("ledger.advanced")}
         </button>
         {(advanced || !pathOk) && (
@@ -123,7 +123,7 @@ export function LedgerConnect({ onNext, onBack }: { onNext: (k: Omit<NewKey, "na
       </div>
 
       {pubkey && (
-        <div className="space-y-2 rounded-xl border border-line bg-surface-2/60 p-3">
+        <div className="space-y-2 rounded-xl bg-surface-2 p-3">
           <Field label={t("ledger.address")}>
             <div className="break-all font-mono text-xs">{address("chihuahua")}</div>
           </Field>

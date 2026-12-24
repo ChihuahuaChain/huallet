@@ -8,18 +8,18 @@ export function Onboarding() {
   const t = useT();
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[1fr_1.1fr]">
-      <section className="paw-bg relative hidden flex-col justify-between bg-huahua-300 p-10 text-ink lg:flex">
+      <section className="relative hidden flex-col justify-between bg-surface p-12 lg:flex">
         <div className="max-w-md">
-          <Mascot size={360} className="mb-6 drop-shadow-[0_6px_0_rgba(55,54,54,0.15)]" />
-          <h1 className="whitespace-pre-line text-5xl font-bold leading-tight">{t("onboarding.hero.title")}</h1>
-          <p className="mt-4 text-lg text-ink/80">{t("onboarding.hero.body")}</p>
+          <Mascot size={280} className="mb-6" />
+          <h1 className="whitespace-pre-line text-5xl font-bold leading-[1.08] tracking-[-0.045em]">{t("onboarding.hero.title")}</h1>
+          <p className="mt-4 text-lg text-muted">{t("onboarding.hero.body")}</p>
           <ul className="mt-8 space-y-3 text-sm font-medium">
             <li className="flex items-center gap-3"><Lock className="size-5" /> {t("onboarding.hero.p1")}</li>
             <li className="flex items-center gap-3"><ShieldCheck className="size-5" /> {t("onboarding.hero.p2")}</li>
             <li className="flex items-center gap-3"><Zap className="size-5" /> {t("onboarding.hero.p3")}</li>
           </ul>
         </div>
-        <p className="text-xs text-ink/60">{t("onboarding.hero.footer")}</p>
+        <p className="text-xs text-muted">{t("onboarding.hero.footer")}</p>
       </section>
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-xl">

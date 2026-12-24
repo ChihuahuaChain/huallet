@@ -23,17 +23,17 @@ type Variant = "primary" | "secondary" | "ghost" | "danger" | "dark";
 type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-accent text-accent-fg hover:bg-huahua-400 shadow-[inset_0_-2px_0_rgb(0_0_0/0.12)] font-semibold",
-  secondary: "bg-surface text-fg border border-line hover:bg-surface-2 font-medium",
-  ghost: "text-fg hover:bg-surface-2 font-medium",
-  danger: "bg-danger text-white hover:opacity-90 font-semibold",
-  dark: "bg-ink text-huahua-50 hover:bg-ink-soft font-semibold dark:bg-huahua-50 dark:text-ink dark:hover:bg-huahua-100",
+  primary: "bg-accent text-accent-fg hover:bg-huahua-400",
+  secondary: "bg-fill text-fg hover:bg-fill-2",
+  ghost: "text-fg hover:bg-fill",
+  danger: "bg-danger text-white hover:opacity-90 dark:text-ink",
+  dark: "bg-fg text-bg hover:opacity-90",
 };
 
 const sizes: Record<Size, string> = {
-  sm: "h-8 px-3 text-sm rounded-lg gap-1.5",
-  md: "h-10 px-4 text-sm rounded-xl gap-2",
-  lg: "h-12 px-6 text-base rounded-xl gap-2",
+  sm: "h-9 px-3.5 text-sm rounded-full gap-1.5",
+  md: "h-11 px-5 text-[15px] rounded-full gap-2",
+  lg: "h-14 px-6 text-[17px] rounded-[1.125rem] gap-2",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -54,7 +54,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       className={cx(
-        "inline-flex items-center justify-center whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+        "inline-flex items-center justify-center whitespace-nowrap font-semibold transition active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100",
         variants[variant],
         sizes[size],
         block && "w-full",
@@ -70,7 +70,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 
 export function Card({ className, children, ...rest }: { className?: string; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cx("rounded-2xl border border-line bg-surface shadow-card", className)} {...rest}>
+    <div className={cx("rounded-2xl bg-surface shadow-card", className)} {...rest}>
       {children}
     </div>
   );
@@ -80,7 +80,7 @@ export function CardHeader({ title, subtitle, action }: { title: ReactNode; subt
   return (
     <div className="flex items-start justify-between gap-4 px-5 pt-5">
       <div className="min-w-0">
-        <h2 className="text-lg font-semibold">{title}</h2>
+        <h2 className="text-lg font-bold">{title}</h2>
         {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
       </div>
       {action}
@@ -102,8 +102,23 @@ export function Field({ label, hint, error, children, htmlFor }: { label?: React
   );
 }
 
-const inputBase =
-  "w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-fg placeholder:text-muted/70 focus:border-rust focus:outline-none focus:ring-2 focus:ring-rust/20 disabled:opacity-60";
+/** A line of a form card: the label on the left, the control taking the rest. */
+export function FormRow({ label, htmlFor, children, note }: { label: ReactNode; htmlFor?: string; children: ReactNode; note?: ReactNode }) {
+  return (
+    <div className="group/row px-4 has-[select:focus-visible]:rounded-2xl has-[select:focus-visible]:ring-2 has-[select:focus-visible]:ring-inset has-[select:focus-visible]:ring-fg">
+      <div className="flex min-h-15 items-center gap-3">
+        <label htmlFor={htmlFor} className="w-15 shrink-0 text-[15px] text-muted [overflow-wrap:anywhere] group-focus-within/row:text-fg">{label}</label>
+        {children}
+      </div>
+      {note && <div className="-mt-2 pb-3 text-[13px]">{note}</div>}
+    </div>
+  );
+}
+
+/** A control without its own box, for use inside a FormRow. */
+export const bareInput = "min-w-0 flex-1 self-stretch bg-transparent text-fg placeholder:text-muted focus:outline-none disabled:opacity-60";
+
+const inputBase = "field";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean; right?: ReactNode }>(
   function Input({ className, invalid, right, ...rest }, ref) {
@@ -111,7 +126,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
       <div className="relative">
         <input
           ref={ref}
-          className={cx(inputBase, "h-11", !!right && "pr-24", invalid && "border-danger focus:border-danger focus:ring-danger/20", className)}
+          className={cx(inputBase, !!right && "pr-24", invalid && "ring-2 ring-inset ring-danger focus:ring-danger", className)}
           {...rest}
         />
         {right && <div className="absolute inset-y-0 right-1.5 flex items-center gap-1">{right}</div>}
@@ -122,7 +137,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }>(
   function Textarea({ className, invalid, ...rest }, ref) {
-    return <textarea ref={ref} className={cx(inputBase, "py-2.5 min-h-24", invalid && "border-danger", className)} {...rest} />;
+    return <textarea ref={ref} className={cx(inputBase, "py-2.5 min-h-24", invalid && "ring-2 ring-inset ring-danger focus:ring-danger", className)} {...rest} />;
   },
 );
 
@@ -156,7 +171,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HT
 
 export function Select({ className, children, ...rest }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={cx(inputBase, "h-11 appearance-none pr-8", className)} {...rest}>
+    <select className={cx(inputBase, "field-select", className)} {...rest}>
       {children}
     </select>
   );
@@ -171,7 +186,7 @@ export function Switch({ checked, onChange, id, "aria-label": ariaLabel }: { che
       aria-checked={checked}
       aria-label={ariaLabel}
       onClick={() => onChange(!checked)}
-      className={cx("relative h-6 w-11 shrink-0 rounded-full transition-colors", checked ? "bg-rust" : "bg-black/20 dark:bg-white/25")}
+      className={cx("relative h-6 w-11 shrink-0 rounded-full transition-colors", checked ? "bg-success" : "bg-fill-2")}
     >
       <span className={cx("absolute top-0.5 size-5 rounded-full bg-white shadow transition-all", checked ? "left-[22px]" : "left-0.5")} />
     </button>
@@ -196,12 +211,12 @@ export function Spinner({ className }: { className?: string }) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cx("animate-pulse rounded-lg bg-surface-2", className)} />;
+  return <div className={cx("animate-pulse rounded-lg bg-fill", className)} />;
 }
 
 type Tone = "neutral" | "success" | "danger" | "warning" | "accent";
 const tones: Record<Tone, string> = {
-  neutral: "bg-surface-2 text-muted",
+  neutral: "bg-fill text-muted",
   success: "bg-success/12 text-success",
   danger: "bg-danger/12 text-danger",
   warning: "bg-warning/12 text-warning",
@@ -277,17 +292,17 @@ export function IconHint({ label, children, className }: { label: string; childr
 
 export function Alert({ tone = "warning", title, children, icon }: { tone?: Exclude<Tone, "accent" | "neutral"> | "info"; title?: ReactNode; children?: ReactNode; icon?: ReactNode }) {
   const styles = {
-    warning: "border-warning/30 bg-warning/8",
-    danger: "border-danger/30 bg-danger/8",
-    success: "border-success/30 bg-success/8",
-    info: "border-line bg-surface-2",
+    warning: "bg-warning/10",
+    danger: "bg-danger/10",
+    success: "bg-success/10",
+    info: "bg-fill",
   }[tone];
   return (
-    <div className={cx("flex gap-3 rounded-xl border p-3.5 text-sm", styles)} role={tone === "danger" ? "alert" : undefined}>
+    <div className={cx("flex gap-3 rounded-xl p-3.5 text-sm", styles)} role={tone === "danger" ? "alert" : undefined}>
       {icon && <div className="mt-0.5 shrink-0">{icon}</div>}
       <div className="min-w-0 space-y-1">
         {title && <div className="font-semibold">{title}</div>}
-        {children && <div className="text-muted">{children}</div>}
+        {children && <div className="text-fg/75">{children}</div>}
       </div>
     </div>
   );
@@ -297,7 +312,7 @@ export function EmptyState({ icon, title, children, action }: { icon?: ReactNode
   return (
     <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
       {icon && <div className="mb-1 text-muted">{icon}</div>}
-      <div className="font-display text-base font-semibold">{title}</div>
+      <div className="text-base font-semibold">{title}</div>
       {children && <p className="max-w-sm text-sm text-muted">{children}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
@@ -350,28 +365,28 @@ export function Modal({
   if (!open) return null;
   const width = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl" }[size];
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
-      <div className="absolute inset-0 bg-ink/50 backdrop-blur-[2px]" onClick={dismissable ? onClose : undefined} aria-hidden />
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-2.5 sm:items-center sm:p-4">
+      <div className="modal-veil absolute inset-0 bg-black/35 dark:bg-black/60" onClick={dismissable ? onClose : undefined} aria-hidden />
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={cx("modal-sheet relative flex max-h-[92vh] w-full flex-col rounded-t-2xl border border-line bg-surface shadow-pop outline-none sm:rounded-2xl", width)}
+        className={cx("modal-sheet relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-3xl bg-surface shadow-pop outline-none", width)}
       >
-        <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
-          <h2 id={titleId} className="text-lg font-semibold">
+        <div className="flex items-center justify-between gap-4 px-5 pb-2 pt-5">
+          <h2 id={titleId} className="min-w-0 text-lg font-bold">
             {title}
           </h2>
           {dismissable && (
-            <button onClick={onClose} className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg" aria-label="Close">
-              <X className="size-5" />
+            <button onClick={onClose} className="grid size-8 shrink-0 place-items-center rounded-full bg-fill text-muted hover:bg-fill-2 hover:text-fg" aria-label="Close">
+              <X className="size-4" />
             </button>
           )}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex gap-2 border-t border-line px-5 py-4">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">{children}</div>
+        {footer && <div className="flex gap-2 px-5 pb-5 pt-3">{footer}</div>}
       </div>
     </div>,
     document.body,
@@ -380,7 +395,7 @@ export function Modal({
 
 export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: Array<{ value: T; label: ReactNode }> }) {
   return (
-    <div className="inline-flex rounded-xl bg-surface-2 p-1" role="tablist">
+    <div className="inline-flex rounded-full bg-fill p-1" role="tablist">
       {items.map((it) => (
         <button
           key={it.value}
@@ -388,8 +403,8 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
           aria-selected={value === it.value}
           onClick={() => onChange(it.value)}
           className={cx(
-            "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
-            value === it.value ? "bg-surface text-fg shadow-sm" : "text-muted hover:text-fg",
+            "rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors",
+            value === it.value ? "bg-raised text-fg shadow-sm" : "text-muted hover:text-fg",
           )}
         >
           {it.label}
@@ -460,7 +475,7 @@ export function TokenIcon({ src, symbol, size = 36, className }: { src?: string;
   if (!src || failed) {
     return (
       <div
-        className={cx("flex shrink-0 items-center justify-center rounded-full bg-huahua-300/60 font-display font-semibold text-ink", className)}
+        className={cx("flex shrink-0 items-center justify-center rounded-full bg-fill font-semibold text-fg", className)}
         style={{ width: size, height: size, fontSize: size * 0.42 }}
         aria-hidden
       >
@@ -489,13 +504,10 @@ function initialOf(text: string): string {
 }
 
 export function Monogram({ text, size = 36 }: { text: string; size?: number }) {
-  const palette = ["#FED62E", "#FA7F5B", "#F0A841", "#7FAE8A", "#E8C9A0"];
-  let h = 0;
-  for (const ch of text) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return (
     <div
-      className="flex shrink-0 items-center justify-center rounded-full font-display font-semibold text-ink"
-      style={{ width: size, height: size, fontSize: size * 0.4, background: palette[h % palette.length] }}
+      className="flex shrink-0 items-center justify-center rounded-full bg-fill font-semibold text-fg"
+      style={{ width: size, height: size, fontSize: size * 0.4 }}
       aria-hidden
     >
       {initialOf(text)}

@@ -51,7 +51,7 @@ export function PromoArt({ promo }: { promo: Promo }) {
         <span className="pa-tag flex flex-col items-center">
           <span className="size-1.5 rounded-full bg-white/90" />
           <span className="h-1.5 w-0.5 bg-white/90" />
-          <span className="rounded-md bg-white px-1.5 py-0.5 font-display text-[10px] font-bold leading-none text-ink">@woof</span>
+          <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold leading-none text-ink">@woof</span>
         </span>,
       );
     case "otc":

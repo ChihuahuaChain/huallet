@@ -25,7 +25,7 @@ export function SettingsLayout({ tabs = WEB_SETTINGS_TABS }: { tabs?: SettingsTa
               to={tab.to}
               end
               className={({ isActive }) =>
-                cx("whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium", isActive ? "bg-huahua-300/35 text-fg dark:bg-huahua-300/15" : "text-muted hover:bg-surface-2 hover:text-fg")
+                cx("whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium", isActive ? "bg-fill text-fg" : "text-muted hover:text-fg")
               }
             >
               {t(tab.key)}

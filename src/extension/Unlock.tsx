@@ -104,7 +104,7 @@ export function Unlock({ requestId }: { requestId?: string }) {
   const resetWord = t("unlock.resetWord");
 
   return (
-    <div className="paw-bg flex min-h-screen items-center justify-center px-4">
+    <div className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm text-center">
         <Mascot size={240} className="mx-auto mb-6" lively />
         <h1 className="text-3xl font-bold">{t("unlock.title")}</h1>

@@ -20,6 +20,8 @@ export interface Nfc {
 export interface Screen {
   /** Full brightness on, or back to the system setting. */
   setMaxBrightness(on: boolean): Promise<void>;
+  /** Matches the system bars to the theme on show. */
+  setTheme(dark: boolean): Promise<void>;
 }
 
 export interface LedgerDevice {
