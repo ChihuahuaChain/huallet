@@ -9,7 +9,7 @@ import { useLocale, useT } from "@/i18n";
 import type { ChainInfo } from "@/lib/chains/types";
 import { fetchOsmosisAssets, fetchOsmosisQuote, minOut, osmosisSwapMsg, OSMO, OSMOSIS_HUAHUA } from "@/lib/dex/osmosis";
 import { formatAmount, formatPercent, fromBaseUnits, shortDenom } from "@/lib/format";
-import { feeReserveFor } from "./Send";
+import { useFeeReserve } from "./Send";
 import { parseAmount, SlippageControl, TokenButton, TokenPicker } from "./Swap";
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -49,7 +49,7 @@ export function OsmosisSwapPanel({ chain }: { chain: ChainInfo }) {
   });
   const quote = quoteQ.data && parsed.value === debounced ? quoteQ.data : undefined;
   const balance = balances[from] ?? 0n;
-  const reserve = feeReserveFor(chain, from);
+  const reserve = useFeeReserve(chain, from);
   const max = balance > reserve ? balance - reserve : 0n;
 
   let error = "";

@@ -1,20 +1,20 @@
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { feeCurrencyOf, stakeCurrencyOf, type ChainInfo } from "../chains/types";
 import type { Delegation, Rewards } from "./rest";
-import { computeFee, msg } from "./tx";
+import { msg, reservedFee } from "./tx";
 import { stakingMsgForChain } from "./msgEpoching";
 
-export function feeReserve(chain: ChainInfo): bigint {
-  return BigInt(computeFee(feeCurrencyOf(chain), "high", 400_000).amount[0].amount);
+export function feeReserve(chain: ChainInfo, postQuantum: boolean): bigint {
+  return reservedFee(chain, 400_000, postQuantum);
 }
 
 /**
  * When fees are paid in the staking token, the part of the reserve the current balance can't
  * cover and rewards must. A funded account re-stakes the full reward.
  */
-export function restakeShortfall(chain: ChainInfo, available: bigint): bigint {
+export function restakeShortfall(chain: ChainInfo, available: bigint, postQuantum: boolean): bigint {
   if (feeCurrencyOf(chain).coinMinimalDenom !== stakeCurrencyOf(chain).coinMinimalDenom) return 0n;
-  const reserve = feeReserve(chain);
+  const reserve = feeReserve(chain, postQuantum);
   return available < reserve ? reserve - available : 0n;
 }
 
@@ -42,9 +42,9 @@ export function restakeableRewards(rewards: Rewards | undefined, delegations: De
 }
 
 /** Claim from each validator and delegate the reward back, holding the fee shortfall once across the batch. */
-export function buildClaimRestake(chain: ChainInfo, address: string, rewards: ValidatorReward[], available: bigint): { msgs: EncodeObject[]; credit: bigint } {
+export function buildClaimRestake(chain: ChainInfo, address: string, rewards: ValidatorReward[], available: bigint, postQuantum: boolean): { msgs: EncodeObject[]; credit: bigint } {
   const denom = stakeCurrencyOf(chain).coinMinimalDenom;
-  let held = restakeShortfall(chain, available);
+  let held = restakeShortfall(chain, available, postQuantum);
   let credit = 0n;
   const msgs = rewards.flatMap(({ validator, amount }) => {
     const keep = amount < held ? amount : held;

@@ -30,6 +30,7 @@ import { formatDateTime, formatPercent, fromBaseUnits, timeUntil, toBaseUnits, t
 import { useAllChains } from "@/state/chains";
 import { NymStakeEntry } from "./NymStake";
 import { useSortPref } from "@/state/settings";
+import { usePostQuantum } from "@/state/wallet";
 
 const STAKE_AUTHORIZATION_TYPE = "/cosmos.staking.v1beta1.StakeAuthorization";
 
@@ -79,6 +80,7 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
   const locale = useLocale();
   const cur = stakeCurrencyOf(chain);
   const address = useAddress(chain);
+  const postQuantum = usePostQuantum();
   const validators = useValidators(chain);
   const logos = useValidatorLogos(chain);
   const delegations = useDelegations(chain, address);
@@ -138,7 +140,7 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
     );
   };
 
-  const shortfall = restakeShortfall(chain, available);
+  const shortfall = restakeShortfall(chain, available, postQuantum);
   const restakeAmountOf = (r: bigint) => (r > shortfall ? r - shortfall : 0n);
   const epoched = usesEpochedStaking(chain.chainId);
 
@@ -148,7 +150,7 @@ function StakeChainInner({ chain }: { chain: ChainInfo }) {
     requestTx({ chain, title: t("stake.claimTitle", { chain: chain.chainName }), msgs: vals.map((v) => msg.withdrawRewards(address, v)) });
   const claimRestake = (vals: string[]) => {
     if (!address) return;
-    const { msgs, credit } = buildClaimRestake(chain, address, restakeable.filter((r) => vals.includes(r.validator)), available);
+    const { msgs, credit } = buildClaimRestake(chain, address, restakeable.filter((r) => vals.includes(r.validator)), available, postQuantum);
     if (msgs.length) requestTx({ chain, title: t("stake.claimRestakeTitle", { chain: chain.chainName }), msgs, credit });
   };
 
@@ -462,7 +464,8 @@ function StakeModal({
   const [dest, setDest] = useState("");
 
   const sameFeeDenom = feeCurrencyOf(chain).coinMinimalDenom === cur.coinMinimalDenom;
-  const maxDelegate = sameFeeDenom ? (available > feeReserve(chain) ? available - feeReserve(chain) : 0n) : available;
+  const reserve = feeReserve(chain, usePostQuantum());
+  const maxDelegate = sameFeeDenom ? (available > reserve ? available - reserve : 0n) : available;
   const max = mode === "delegate" ? maxDelegate : delegated;
 
   let parsed: bigint | null = null;

@@ -13,8 +13,9 @@ import {
   PeriodicVestingAccount,
   PermanentLockedAccount,
 } from "cosmjs-types/cosmos/vesting/v1beta1/vesting";
+import { BUILTIN_CHAINS } from "../chains/builtin";
 import { DIRECT_SWAP_TYPE_URL } from "../dex/huahuaswap";
-import { accountParser, aminoSignExtras, aminoTypes, computeFee, directSignExtras, isGasOutlier, msg, msgsToJson, summarize, summarizeAmino } from "./tx";
+import { accountParser, aminoSignExtras, aminoTypes, computeFee, directSignExtras, isGasOutlier, msg, msgsToJson, reservedFee, summarize, summarizeAmino } from "./tx";
 
 const execute = (msg: Uint8Array, funds: Array<{ denom: string; amount: string }> = []) => ({
   typeUrl: "/cosmwasm.wasm.v1.MsgExecuteContract",
@@ -305,5 +306,16 @@ describe("accountParser", () => {
   it("refuses an account without a base account instead of guessing", () => {
     expect(() => accountParser({ typeUrl: "/x.Account", value: new Uint8Array([10, 2, 8, 1]) })).toThrow();
     expect(() => accountParser({ typeUrl: "/x.Account", value: new Uint8Array() })).toThrow();
+  });
+});
+
+describe("reservedFee", () => {
+  it("covers a first post-quantum transfer at the highest price", () => {
+    const chihuahua = BUILTIN_CHAINS[0];
+    // Gas limit of a first transfer on Cosmos SDK 0.55.
+    const high = (gas: number) => BigInt(computeFee(chihuahua.feeCurrencies[0], "high", gas).amount[0].amount);
+    expect(reservedFee(chihuahua, 300_000, false)).toBeLessThan(high(363_353));
+    expect(reservedFee(chihuahua, 300_000, true)).toBeGreaterThan(high(363_353));
+    expect(reservedFee(chihuahua, 300_000, false)).toBe(high(300_000));
   });
 });

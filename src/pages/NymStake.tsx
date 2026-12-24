@@ -10,7 +10,7 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal
 import { useAddress, useBalanceOf, usePrices } from "@/hooks/queries";
 import { useLocale, useT } from "@/i18n";
 import { feeCurrencyOf, type ChainInfo, type Currency } from "@/lib/chains/types";
-import { computeFee } from "@/lib/cosmos/tx";
+import { reservedFee } from "@/lib/cosmos/tx";
 import { formatPercent, fromBaseUnits, timeUntil, toBaseUnits, toNumber } from "@/lib/format";
 import {
   getNymDelegations,
@@ -24,6 +24,7 @@ import {
 } from "@/lib/nym/mixnet";
 import { useAllChains } from "@/state/chains";
 import { useSortPref } from "@/state/settings";
+import { usePostQuantum } from "@/state/wallet";
 
 const MIN = 60_000;
 const NODE_SORTS = ["performance", "stake", "saturation", "margin", "nameAsc", "nameDesc"] as const;
@@ -39,9 +40,9 @@ function nymCurrencyOf(chain: ChainInfo): Currency {
 }
 
 /** NYM kept back for fees when they are paid in NYM too. */
-function feeReserve(chain: ChainInfo): bigint {
+function feeReserve(chain: ChainInfo, postQuantum: boolean): bigint {
   const fc = feeCurrencyOf(chain);
-  return fc.coinMinimalDenom === NYM_DENOM ? BigInt(computeFee(fc, "high", 400_000).amount[0].amount) : 0n;
+  return fc.coinMinimalDenom === NYM_DENOM ? reservedFee(chain, 400_000, postQuantum) : 0n;
 }
 
 function nodeName(t: ReturnType<typeof useT>, node: NymNode | undefined, id: number): string {
@@ -378,7 +379,7 @@ function DelegateModal({
   const t = useT();
   const locale = useLocale();
   const [amount, setAmount] = useState("");
-  const reserve = feeReserve(chain);
+  const reserve = feeReserve(chain, usePostQuantum());
   const max = available > reserve ? available - reserve : 0n;
   const name = nodeName(t, node, id);
 

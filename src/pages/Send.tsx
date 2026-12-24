@@ -14,9 +14,10 @@ import { Alert, Button, Card, Field, Input, Select } from "@/components/ui";
 import { useAddress, useBalances, useCw20Balances, usePrices } from "@/hooks/queries";
 import { useT } from "@/i18n";
 import { feeCurrencyOf, type ChainInfo } from "@/lib/chains/types";
-import { computeFee, msg } from "@/lib/cosmos/tx";
+import { msg, reservedFee } from "@/lib/cosmos/tx";
 import { fromBaseUnits, memoLooksSecret, shortDenom, toBaseUnits, toNumber } from "@/lib/format";
 import { useAllChains, useChainsStore, useEnabledChains, useSelectedChain } from "@/state/chains";
+import { usePostQuantum } from "@/state/wallet";
 import { checkAddress } from "@/lib/address";
 
 export interface TokenOption {
@@ -56,9 +57,10 @@ export function useTokenOptions(chain: ChainInfo, address?: string): { options: 
   return { options, loading: balances.isLoading, cw20Loading: cw20.some((q) => q.isLoading) };
 }
 
-export function feeReserveFor(chain: ChainInfo, denom: string): bigint {
-  const fc = feeCurrencyOf(chain);
-  return fc.coinMinimalDenom === denom ? BigInt(computeFee(fc, "high", 300_000).amount[0].amount) : 0n;
+/** Kept back from the maximum amount of `denom` when it also pays the fees. */
+export function useFeeReserve(chain: ChainInfo, denom: string | undefined): bigint {
+  const postQuantum = usePostQuantum();
+  return feeCurrencyOf(chain).coinMinimalDenom === denom ? reservedFee(chain, 300_000, postQuantum) : 0n;
 }
 
 export function SendPage() {
@@ -99,7 +101,8 @@ export function SendPage() {
   // A Dogtags alias sends to its resolved address; a plain address sends to itself.
   const sendAddress = dogtag.isAlias ? dogtag.address : recipient;
   const recipientOk = dogtag.isAlias ? dogtag.status === "resolved" : !!recipient && !recipientCheck.error;
-  const max = token ? (token.amount > feeReserveFor(chain, token.denom) ? token.amount - feeReserveFor(chain, token.denom) : 0n) : 0n;
+  const reserve = useFeeReserve(chain, token?.denom);
+  const max = token && token.amount > reserve ? token.amount - reserve : 0n;
 
   let parsed: bigint | null = null;
   let amountError = "";

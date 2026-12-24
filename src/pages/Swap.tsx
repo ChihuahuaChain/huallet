@@ -14,7 +14,7 @@ import { OSMOSIS_CHAIN_ID } from "@/lib/dex/osmosis";
 import { curveBuyMsg, curveSellMsg, HUAHUA, routeSwap, swapMsgs, type LaunchpadToken } from "@/lib/dex/huahuaswap";
 import { formatAmount, formatPercent, fromBaseUnits, shortAddress, toBaseUnits } from "@/lib/format";
 import { useAllChains, useChainsStore, useSelectedChain } from "@/state/chains";
-import { feeReserveFor } from "./Send";
+import { useFeeReserve } from "./Send";
 import { OsmosisSwapPanel } from "./SwapOsmosis";
 
 export const SLIPPAGE_PRESETS = [50, 100, 300];
@@ -217,7 +217,8 @@ function SwapPanel({ chain }: { chain: ChainInfo }) {
   const parsed = fromAsset ? parseAmount(amount, fromAsset.coinDecimals) : { value: null, error: false };
   const route = parsed.value && params.data && pools.data ? routeSwap(pools.data, params.data, from, toDenom, parsed.value, slippageBps) : undefined;
   const balance = balances[from] ?? 0n;
-  const max = balance > feeReserveFor(chain, from) ? balance - feeReserveFor(chain, from) : 0n;
+  const reserve = useFeeReserve(chain, from);
+  const max = balance > reserve ? balance - reserve : 0n;
 
   let error = "";
   if (parsed.error) error = t("swap.error.amount");
@@ -434,7 +435,8 @@ function CurveTrade({ chain, token, asset, onBack }: { chain: ChainInfo; token: 
   const quote = useCurveQuote(chain, token.curve, side, side === "buy" ? HUAHUA : token.denom, parsed.value);
   const bal = (d: string) => balancesQ.data?.find((b) => b.denom === d)?.amount ?? 0n;
   const payBalance = side === "buy" ? bal(HUAHUA) : bal(token.denom);
-  const max = side === "buy" ? (payBalance > feeReserveFor(chain, HUAHUA) ? payBalance - feeReserveFor(chain, HUAHUA) : 0n) : payBalance;
+  const reserve = useFeeReserve(chain, side === "buy" ? HUAHUA : undefined);
+  const max = payBalance > reserve ? payBalance - reserve : 0n;
 
   let error = "";
   if (parsed.error) error = t("swap.error.amount");

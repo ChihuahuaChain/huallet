@@ -59,3 +59,8 @@ export const useWallet = create<WalletState>()((set) => ({
     set((s) => ({ status: "disconnected", backend: null, name: "", isLedger: false, version: s.version + 1, error: null }));
   },
 }));
+
+/** Whether the selected account is an ML-DSA-65 one. */
+export function usePostQuantum(): boolean {
+  return useWallet((s) => !!s.backend?.postQuantum);
+}

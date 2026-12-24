@@ -26,7 +26,7 @@ import { useAddress, useChainSupported } from "@/hooks/queries";
 import { explorerAccountUrl } from "@/lib/chains/types";
 import { shortAddress } from "@/lib/format";
 import { useChainsStore, useEnabledChains, useSelectedChain } from "@/state/chains";
-import { useWallet } from "@/state/wallet";
+import { usePostQuantum, useWallet } from "@/state/wallet";
 import { version } from "../../../package.json";
 import { Logo } from "../Logo";
 import { TxModalHost } from "../TxModal";
@@ -191,7 +191,7 @@ export function ChainSwitcher() {
 function UnsupportedChainBanner() {
   const t = useT();
   const chain = useSelectedChain();
-  const postQuantum = useWallet((s) => !!s.backend?.postQuantum);
+  const postQuantum = usePostQuantum();
   if (useChainSupported(chain)) return null;
   if (postQuantum) {
     return (

@@ -1,7 +1,7 @@
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Coins, Eye, EyeOff, Gift, Lock, Search, Repeat, ShieldPlus, ShieldQuestion, Usb } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useWallet } from "@/state/wallet";
+import { usePostQuantum } from "@/state/wallet";
 import { Amount, Fiat, MASK } from "@/components/Amount";
 import { PageHeader } from "@/components/layout/AppShell";
 import { requestTx } from "@/components/TxModal";
@@ -40,7 +40,7 @@ export function UnreadableStakingNote({ staking }: { staking: ChainStaking[] }) 
 /** Chains enabled in settings that the active account (Ledger or post-quantum) has no address on. */
 export function UnsupportedChainsNote({ chains }: { chains: ChainInfo[] }) {
   const t = useT();
-  const postQuantum = useWallet((s) => !!s.backend?.postQuantum);
+  const postQuantum = usePostQuantum();
   if (chains.length === 0) return null;
   const names = chains.map((c) => c.chainName).join(", ");
   if (postQuantum) return <Alert tone="info" icon={<ShieldPlus className="size-4 text-muted" />}>{t("pq.unsupportedChains", { chains: names })}</Alert>;

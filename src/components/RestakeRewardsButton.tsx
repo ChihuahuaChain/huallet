@@ -3,6 +3,7 @@ import type { ChainStaking } from "@/hooks/useStakingOverview";
 import { useT } from "@/i18n";
 import { stakeCurrencyOf } from "@/lib/chains/types";
 import { buildClaimRestake } from "@/lib/cosmos/restake";
+import { usePostQuantum } from "@/state/wallet";
 import { requestTx } from "./TxModal";
 import { Button } from "./ui";
 
@@ -10,9 +11,10 @@ import { Button } from "./ui";
 export function RestakeRewardsButton({ staking: s, variant }: { staking: ChainStaking; variant?: "primary" | "secondary" }) {
   const t = useT();
   const balances = useBalances(s.chain, s.address);
+  const postQuantum = usePostQuantum();
   const denom = stakeCurrencyOf(s.chain).coinMinimalDenom;
   const available = balances.data?.find((b) => b.denom === denom)?.amount ?? 0n;
-  const built = s.address && balances.data ? buildClaimRestake(s.chain, s.address, s.validatorRewards, available) : undefined;
+  const built = s.address && balances.data ? buildClaimRestake(s.chain, s.address, s.validatorRewards, available, postQuantum) : undefined;
 
   return (
     <Button

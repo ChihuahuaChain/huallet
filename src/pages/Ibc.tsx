@@ -16,7 +16,7 @@ import { msg } from "@/lib/cosmos/tx";
 import { fromBaseUnits, memoLooksSecret, toBaseUnits } from "@/lib/format";
 import { reselectToken } from "@/lib/payreq";
 import { useAllChains, useSelectedChain } from "@/state/chains";
-import { feeReserveFor, useTokenOptions } from "./Send";
+import { useFeeReserve, useTokenOptions } from "./Send";
 
 export function IbcPage() {
   const t = useT();
@@ -81,7 +81,7 @@ export function IbcPage() {
   const channelMismatch = onchain.data && onchain.data.counterpartyChainId && dest && onchain.data.counterpartyChainId !== dest.chainId;
 
   const token = bankOptions.find((o) => o.key === tokenKey);
-  const reserve = token ? feeReserveFor(source, token.denom) : 0n;
+  const reserve = useFeeReserve(source, token?.denom);
   const max = token ? (token.amount > reserve ? token.amount - reserve : 0n) : 0n;
   const recipientCheck = useRecipientError(recipient, dest ?? source);
 

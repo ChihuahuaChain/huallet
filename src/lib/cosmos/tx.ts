@@ -146,6 +146,14 @@ export function computeFee(currency: FeeCurrency, level: FeeLevel, gasLimit: num
   return { amount: [{ denom: currency.coinMinimalDenom, amount: amount.toString() }], gas: String(gasLimit) };
 }
 
+/** What an ML-DSA-65 key adds to a transaction's gas limit: about 254,000 for the first one, which also stores the key on chain. */
+const ML_DSA_65_EXTRA_GAS = 260_000;
+
+/** The fee to keep back for a later transaction of up to `gasLimit`, at the highest price it may be sent with. */
+export function reservedFee(chain: ChainInfo, gasLimit: number, postQuantum: boolean): bigint {
+  return BigInt(computeFee(feeCurrencyOf(chain), "high", postQuantum ? gasLimit + ML_DSA_65_EXTRA_GAS : gasLimit).amount[0].amount);
+}
+
 // Generous per message: a warning, not a cap, so a heavy contract call can still go through.
 const GAS_OUTLIER_PER_MSG = 3_000_000;
 
