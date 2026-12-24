@@ -10,7 +10,7 @@ import { isFaithfulSignDoc } from "@/lib/cosmos/canonical";
 import { aminoSignExtras, directSignExtras, msgsToJson, registry, summarize, summarizeAmino } from "@/lib/cosmos/tx";
 import { verifyAminoSignature } from "@/lib/crypto/aminoVerify";
 import { WrongPasswordError } from "@/lib/crypto/vault";
-import { Keyring, KeyringLockedError, UnlockThrottledError, type KeyMeta } from "@/lib/keyring/keyring";
+import { Keyring, KeyringLockedError, mlDsa65SupportsChain, UnlockThrottledError, type KeyMeta } from "@/lib/keyring/keyring";
 import type { KV } from "@/lib/kv";
 import {
   b64decode,
@@ -683,8 +683,8 @@ export function createWalletCore(platform: Platform) {
         return null;
       case "mlDsa65Chains": {
         const chains = req.chains.slice(0, 64).map((c) => validateChainInfo(c));
-        const supported = await Promise.all(chains.map((c) => mlDsa65.supports(c)));
-        return chains.filter((_, i) => supported[i]).map((c) => c.chainId);
+        const resolved = await Promise.all(chains.map((c) => mlDsa65.resolve(c)));
+        return resolved.filter(mlDsa65SupportsChain).map((c) => c.chainId);
       }
       case "getAccount": {
         const chain = await chainForKeyId(req.keyId, validateChainInfo(req.chain));

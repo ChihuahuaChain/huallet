@@ -2,6 +2,7 @@ import { Bip39, EnglishMnemonic, Slip10, Slip10Curve, stringToPath } from "@cosm
 import { toHex } from "@cosmjs/encoding";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthInfo, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
+import { validateChainInfo } from "@/lib/chains/validate";
 import { memoryKV } from "@/lib/kv";
 import { b64encode, type Approval } from "../shared/protocol";
 import { createWalletCore } from "./core";
@@ -145,6 +146,19 @@ describe("provider boundaries", () => {
     const { core } = makeCore({ appState: JSON.stringify({ state: { customChains: [{ ...CUSTOM, bip44: { coinType: 330 } }] }, version: 1 }) });
     await core.handleUi({ type: "create", password: "password-123", key: { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" } });
     await expect(core.handleUi({ type: "addKey", key: { name: "Raw", type: "privateKey", secret: toHex(privkey) } })).rejects.toThrow(/post-quantum account "PQ"/);
+  });
+
+  it("offers post-quantum accounts only on chains where they get an address", async () => {
+    const params = { sig_verify_cost_mldsa65: "750" };
+    const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ params })));
+    const { core } = makeCore();
+    const cosmos = validateChainInfo(CUSTOM);
+    const evm = { ...cosmos, chainId: "evm-1", bip44: { coinType: 60 }, features: ["eth-key-sign", "eth-address-gen"] };
+    expect(await core.handleUi({ type: "mlDsa65Chains", chains: [cosmos, evm] })).toEqual(["private-1"]);
+    const { id } = (await core.handleUi({ type: "create", password: "password-123", key: { name: "PQ", type: "mnemonic", secret: ABANDON, algo: "ml_dsa_65" } })) as { id: string };
+    await expect(core.handleUi({ type: "getAccount", keyId: id, chain: cosmos })).resolves.toMatchObject({ algo: "ml_dsa_65" });
+    await expect(core.handleUi({ type: "getAccount", keyId: id, chain: evm })).rejects.toThrow("does not accept post-quantum accounts");
+    fetched.mockRestore();
   });
 
   it("a suggested chain can't claim a registry name or replace a stored chain", async () => {
