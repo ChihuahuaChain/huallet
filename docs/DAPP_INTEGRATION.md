@@ -51,6 +51,13 @@ Always use `getOfflineSignerAuto`: Ledger accounts can only sign Amino transacti
 
 Every signature opens a Huallet review window; if the user closes it, the promise rejects with `Request rejected`.
 
+## Chains with Ethereum-style keys
+
+On chains whose features include `eth-key-sign` or `eth-address-gen` (Injective, Dymension and others), direct, Amino and
+`signArbitrary` signatures are made over the keccak256 hash of the sign bytes, and `pub_key.type` is
+`os/PubKeyEthSecp256k1`. In the transaction, use the public key type URL of the chain, for example
+`/injective.crypto.v1beta1.ethsecp256k1.PubKey`. Ledger accounts are not available on these chains.
+
 ## Events
 
 ```ts

@@ -27,6 +27,20 @@ describe("keyring", () => {
     expect((await amino.getAccounts())[0].address).toBe("cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4");
   });
 
+  it("signs amino and direct with the same key on chains with Ethereum-style keys", async () => {
+    const evm = { ...hub, chainId: "evm-1", bip44: { coinType: 60 }, features: ["eth-address-gen", "eth-key-sign"] };
+    const phrase = await keyring.create("password-123", { name: "Phrase", type: "mnemonic", secret: ABANDON });
+    const raw = await keyring.addKey({ name: "Raw", type: "privateKey", secret: "11".repeat(32) });
+    for (const { id } of [phrase, raw]) {
+      const amino = await keyring.getAminoSigner(id, evm);
+      expect(await amino.getAccounts()).toEqual([await keyring.getAccount(id, evm)]);
+    }
+    // The same chain described without those keys is another account, in the same session too.
+    const plain = { ...evm, features: [] };
+    expect((await keyring.getAccount(phrase.id, plain)).algo).toBe("secp256k1");
+    expect(await (await keyring.getAminoSigner(phrase.id, plain)).getAccounts()).toEqual([await keyring.getAccount(phrase.id, plain)]);
+  });
+
   it("never stores secrets in plaintext at rest", async () => {
     await keyring.create("password-123", { name: "Test", type: "mnemonic", secret: ABANDON });
     expect(JSON.stringify(await local.get("vault"))).not.toContain("abandon");
