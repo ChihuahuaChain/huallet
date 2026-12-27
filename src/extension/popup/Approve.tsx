@@ -79,7 +79,7 @@ function BaseUnits({ chainId, coins, currencyOf }: { chainId: string; coins: { d
   const locale = useLocale();
   if (isBuiltinChain(chainId)) return null;
   const amounts = coins.filter((c) => currencyOf(c.denom)).map((c) => `${formatAmount(c.amount, 0, { locale })} ${shortAddress(c.denom, 10, 4)}`);
-  return amounts.length > 0 && <p className="mt-1 break-all text-right font-mono text-xs text-muted">{amounts.join(" + ")}</p>;
+  return amounts.length > 0 && <p className="mt-1 text-right font-mono text-xs text-muted [overflow-wrap:anywhere]">{amounts.join(" + ")}</p>;
 }
 
 export function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
@@ -87,6 +87,7 @@ export function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
   const locale = useLocale();
   const chains = useAllChains();
   const chain = chains.find((c) => c.chainId === chainId);
+  const builtin = isBuiltinChain(chainId);
   const currencyOf = (denom: string) => chain?.currencies.find((x) => x.coinMinimalDenom === denom);
   const fmt = (c: { denom: string; amount: string }) => {
     const cur = currencyOf(c.denom);
@@ -95,15 +96,26 @@ export function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
   const known = ["send", "cw20-send", "delegate", "undelegate", "redelegate", "claim", "vote", "ibc", "swap", "curve-buy", "curve-sell", "contract-execute"].includes(m.kind);
   return (
     <div className="rounded-2xl bg-surface p-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className={`flex justify-between gap-2 ${builtin ? "items-center" : "items-start"}`}>
         <span className="font-semibold">{known ? t(`tx.kind.${m.kind}` as MessageKey) : m.typeUrl.split(".").pop()?.replace(/^\//, "")}</span>
-        {m.coins?.map((c, i) => (
-          <span key={i} className="tabular font-semibold">
-            {fmt(c)}
-          </span>
-        ))}
+        {builtin ? (
+          m.coins?.map((c, i) => (
+            <span key={i} className="tabular font-semibold">
+              {fmt(c)}
+            </span>
+          ))
+        ) : (
+          // One coin per line: side by side, long amounts push the last ones out of the card.
+          <div className="min-w-0 space-y-1.5 text-right">
+            {m.coins?.map((c, i) => (
+              <div key={i}>
+                <div className="tabular font-semibold [overflow-wrap:anywhere]">{fmt(c)}</div>
+                <BaseUnits chainId={chainId} coins={[c]} currencyOf={currencyOf} />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
-      <BaseUnits chainId={chainId} coins={m.coins ?? []} currencyOf={currencyOf} />
       {!known && <div className="mt-1 break-all font-mono text-[11px] text-muted">{m.typeUrl}</div>}
       <dl className="mt-2 space-y-1 text-xs">
         {Object.entries(m.fields).filter(([k]) => k !== "msg").map(([k, v]) => (

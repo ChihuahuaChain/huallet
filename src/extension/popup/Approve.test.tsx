@@ -87,7 +87,7 @@ describe("SignApproval", () => {
   });
 
   it("shows what a message or a tip moves on such a chain in base units too", () => {
-    // The message card reads the general token list, whose decimals can differ from the fee token's.
+    // The message card reads the general token list. In a chain added by an older version it can disagree with the fee token's.
     custom.chains = [{ ...suggested({ ...hostile, coinDecimals: 6 }), currencies: [hostile] }];
     const coins = [{ denom: "ukava", amount: "1000000" }, { denom: "uother", amount: "7" }];
     const sent = show("kava_2222-10", [], { messages: [{ kind: "send", typeUrl: "/x.Msg", fields: { to: LONG }, coins }] });
@@ -96,6 +96,15 @@ describe("SignApproval", () => {
     const tipped = show("kava_2222-10", [], { extras: { tip: { amount: [{ denom: "ukava", amount: "2000000" }] } } });
     expect(tipped).toContain("2 KAVA");
     expect(tipped).toContain("2,000,000 ukava");
+  });
+
+  it("does so for every kind of message that moves coins, and for each coin", () => {
+    custom.chains = [{ ...suggested(hostile), currencies: [hostile, { coinDenom: "USDT", coinMinimalDenom: "uusdt", coinDecimals: 18 }] }];
+    const coins = [{ denom: "ukava", amount: "1000000" }, { denom: "uusdt", amount: "2500000" }];
+    for (const kind of ["send", "ibc", "delegate", "undelegate", "redelegate", "swap", "contract-execute"]) {
+      const shown = texts(renderToStaticMarkup(<MsgCard m={{ kind, typeUrl: "/x.Msg", fields: {}, coins }} chainId="kava_2222-10" />));
+      expect(shown.slice(-4), kind).toEqual(["0.000000000001 KAVA", "1,000,000 ukava", "0.0000000000025 USDT", "2,500,000 uusdt"]);
+    }
   });
 
   it("does not repeat a fee it already shows in base units, or an empty one", () => {
