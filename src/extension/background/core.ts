@@ -1,4 +1,4 @@
-import type { AminoSignResponse, StdSignDoc } from "@cosmjs/amino";
+import type { AminoSignResponse, Coin, StdSignDoc } from "@cosmjs/amino";
 import { fromBech32 } from "@cosmjs/encoding";
 import type { EncodeObject } from "@cosmjs/proto-signing";
 import { AuthInfo, SignDoc, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
@@ -7,7 +7,7 @@ import type { ChainInfo } from "@/lib/chains/types";
 import { createMlDsa65Support } from "@/lib/chains/postQuantum";
 import { validateChainInfo, withoutSiteClaims } from "@/lib/chains/validate";
 import { isFaithfulSignDoc } from "@/lib/cosmos/canonical";
-import { aminoSignExtras, directSignExtras, msgsToJson, registry, summarize, summarizeAmino } from "@/lib/cosmos/tx";
+import { aminoSignExtras, defaultFeeAmount, directSignExtras, msgsToJson, registry, summarize, summarizeAmino } from "@/lib/cosmos/tx";
 import { verifyAminoSignature } from "@/lib/crypto/aminoVerify";
 import { WrongPasswordError } from "@/lib/crypto/vault";
 import { Keyring, KeyringLockedError, mlDsa65SupportsChain, UnlockThrottledError, type KeyMeta } from "@/lib/keyring/keyring";
@@ -21,6 +21,7 @@ import {
   type Permissions,
   type SerializedKey,
   type SerializedSignDoc,
+  type SignOptions,
   type UiRequest,
   type WalletStatus,
 } from "../shared/protocol";
@@ -406,6 +407,35 @@ export function createWalletCore(platform: Platform) {
     return { signed: doc, signature: res.signature };
   }
 
+  /**
+   * What to put in a fee amount the dApp left empty. Sites built for other Cosmos wallets do so and
+   * expect the wallet to fill it in, unless they set `preferNoSetFee`. Another fee payer signs the
+   * same document, so there it stays as given.
+   */
+  function missingFee(chain: ChainInfo, signer: string, fee: { amount: readonly Coin[]; gas: string; payer?: string }, options?: SignOptions | null): Coin[] {
+    if (options?.preferNoSetFee || fee.amount.length || (fee.payer && fee.payer !== signer)) return [];
+    return defaultFeeAmount(chain, fee.gas);
+  }
+
+  /** The document to show and sign: as given, or with the missing fee filled in. */
+  function directWithFee(chain: ChainInfo, signer: string, doc: SerializedSignDoc, options?: SignOptions | null): SerializedSignDoc {
+    const authInfoBytes = b64decode(doc.authInfoBytes);
+    // Left alone here, for directApproval to refuse.
+    if (!isFaithfulSignDoc(b64decode(doc.bodyBytes), authInfoBytes)) return doc;
+    const authInfo = AuthInfo.decode(authInfoBytes);
+    const { fee, signerInfos } = authInfo;
+    // The other signers of a shared transaction sign these same bytes.
+    if (!fee || signerInfos.length > 1) return doc;
+    const amount = missingFee(chain, signer, { amount: fee.amount, gas: fee.gasLimit.toString(), payer: fee.payer }, options);
+    if (!amount.length) return doc;
+    return { ...doc, authInfoBytes: b64encode(AuthInfo.encode({ ...authInfo, fee: { ...fee, amount } }).finish()) };
+  }
+
+  function aminoWithFee(chain: ChainInfo, signer: string, doc: StdSignDoc, options?: SignOptions | null): StdSignDoc {
+    const amount = missingFee(chain, signer, { ...doc.fee, gas: String(doc.fee.gas) }, options);
+    return amount.length ? { ...doc, fee: { ...doc.fee, amount } } : doc;
+  }
+
   function directApproval(chain: ChainInfo, doc: SerializedSignDoc) {
     const bodyBytes = b64decode(doc.bodyBytes);
     const authInfoBytes = b64decode(doc.authInfoBytes);
@@ -492,13 +522,14 @@ export function createWalletCore(platform: Platform) {
         );
       }
       case "signDirect": {
-        const [chainId, signer, doc] = params as [string, string, SerializedSignDoc];
+        const [chainId, signer, given, options] = params as [string, string, SerializedSignDoc, (SignOptions | null)?];
         const chain = await requirePermission(origin, chainId, requester);
-        if (doc.chainId !== chainId) throw new Error("Sign doc chain-id mismatch");
+        if (given.chainId !== chainId) throw new Error("Sign doc chain-id mismatch");
         const key = await checkSigner(chain, signer);
         if (key.type === "ledger") {
           throw new Error("Ledger accounts can only sign Amino transactions. The dApp should use getOfflineSignerAuto() or getOfflineSignerOnlyAmino().");
         }
+        const doc = directWithFee(chain, signer, given, options);
         await requestApproval({ type: "sign", origin, chainId, signer, mode: "direct", ...directApproval(chain, doc) }, requester);
         await assertStillGranted(origin, chainId);
         await touch();
@@ -521,11 +552,12 @@ export function createWalletCore(platform: Platform) {
         };
       }
       case "signAmino": {
-        const [chainId, signer, doc] = params as [string, string, StdSignDoc];
+        const [chainId, signer, given, options] = params as [string, string, StdSignDoc, (SignOptions | null)?];
         const chain = await requirePermission(origin, chainId, requester);
-        if (doc.chain_id !== chainId) throw new Error("Sign doc chain-id mismatch");
+        if (given.chain_id !== chainId) throw new Error("Sign doc chain-id mismatch");
         const key = await checkSigner(chain, signer);
         if (key.algo) throw new Error(POST_QUANTUM_DIRECT_ONLY);
+        const doc = aminoWithFee(chain, signer, given, options);
         const ledger = key.type === "ledger" ? { hdAccount: key.hdAccount, hdIndex: key.hdIndex, prefix: chain.bech32Config.bech32PrefixAccAddr } : undefined;
         const result = await requestApproval({
           type: "sign",

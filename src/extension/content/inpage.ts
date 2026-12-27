@@ -1,4 +1,4 @@
-import { CONTENT_SOURCE, PAGE_SOURCE, b64decode, b64encode, type SerializedKey, type SerializedSignDoc } from "../shared/protocol";
+import { CONTENT_SOURCE, PAGE_SOURCE, b64decode, b64encode, type SerializedKey, type SerializedSignDoc, type SignOptions } from "../shared/protocol";
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 const pending = new Map<string, Pending>();
@@ -49,11 +49,14 @@ const deserializeDoc = (d: SerializedSignDoc) => ({
   accountNumber: BigInt(d.accountNumber),
 });
 
+/** The call's own options over the page's defaults, reduced to what the wallet reads. */
+const pickOptions = (options?: SignOptions): SignOptions => ({ preferNoSetFee: !!(options?.preferNoSetFee ?? provider.defaultOptions?.sign?.preferNoSetFee) });
+
 const provider = {
   version: "0.12.0",
   mode: "extension" as const,
   isHuallet: true,
-  defaultOptions: {} as Record<string, unknown>,
+  defaultOptions: {} as { sign?: SignOptions },
 
   enable: (chainIds: string | string[]) => request<void>("enable", [chainIds]),
   disable: (chainIds?: string | string[]) => request<void>("disable", [chainIds]),
@@ -62,40 +65,41 @@ const provider = {
     const r = await request<Array<{ status: string; value?: SerializedKey; reason?: string }>>("getKeysSettled", [chainIds]);
     return r.map((x) => (x.value ? { ...x, value: toKey(x.value) } : x));
   },
-  signDirect: async (chainId: string, signer: string, signDoc: SignDocLike) => {
-    const r = await request<{ signed: SerializedSignDoc; signature: unknown }>("signDirect", [chainId, signer, serializeDoc(signDoc)]);
+  signDirect: async (chainId: string, signer: string, signDoc: SignDocLike, options?: SignOptions) => {
+    const r = await request<{ signed: SerializedSignDoc; signature: unknown }>("signDirect", [chainId, signer, serializeDoc(signDoc), pickOptions(options)]);
     return { signed: deserializeDoc(r.signed), signature: r.signature };
   },
-  signAmino: (chainId: string, signer: string, signDoc: unknown) => request<unknown>("signAmino", [chainId, signer, signDoc]),
+  signAmino: (chainId: string, signer: string, signDoc: unknown, options?: SignOptions) =>
+    request<unknown>("signAmino", [chainId, signer, signDoc, pickOptions(options)]),
   signArbitrary: (chainId: string, signer: string, data: string | Uint8Array) =>
     request<unknown>("signArbitrary", [chainId, signer, typeof data === "string" ? { text: data } : { b64: b64encode(data) }]),
   experimentalSuggestChain: (chainInfo: unknown) => request<void>("experimentalSuggestChain", [chainInfo]),
   getChainInfosWithoutEndpoints: () => request<unknown[]>("getChainInfosWithoutEndpoints", []),
 
-  getOfflineSigner(chainId: string) {
-    return makeSigner(chainId, true);
+  getOfflineSigner(chainId: string, options?: SignOptions) {
+    return makeSigner(chainId, true, options);
   },
-  getOfflineSignerOnlyAmino(chainId: string) {
-    return makeSigner(chainId, false);
+  getOfflineSignerOnlyAmino(chainId: string, options?: SignOptions) {
+    return makeSigner(chainId, false, options);
   },
-  async getOfflineSignerAuto(chainId: string) {
+  async getOfflineSignerAuto(chainId: string, options?: SignOptions) {
     const key = await provider.getKey(chainId);
-    return makeSigner(chainId, !key.isNanoLedger);
+    return makeSigner(chainId, !key.isNanoLedger, options);
   },
 };
 
-function makeSigner(chainId: string, direct: boolean) {
+function makeSigner(chainId: string, direct: boolean, options?: SignOptions) {
   const getAccounts = async () => {
     const k = await provider.getKey(chainId);
     return [{ address: k.bech32Address, algo: k.algo, pubkey: k.pubKey }];
   };
-  const signAmino = (signer: string, doc: unknown) => provider.signAmino(chainId, signer, doc);
+  const signAmino = (signer: string, doc: unknown) => provider.signAmino(chainId, signer, doc, options);
   if (!direct) return { chainId, getAccounts, signAmino };
   return {
     chainId,
     getAccounts,
     signAmino,
-    signDirect: (signer: string, doc: SignDocLike) => provider.signDirect(chainId, signer, doc),
+    signDirect: (signer: string, doc: SignDocLike) => provider.signDirect(chainId, signer, doc, options),
   };
 }
 

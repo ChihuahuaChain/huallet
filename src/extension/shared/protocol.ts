@@ -16,6 +16,12 @@ export interface SerializedSignDoc {
   accountNumber: string;
 }
 
+/** What a dApp may ask of a signature. Other options that wallets share are ignored. */
+export interface SignOptions {
+  /** Sign the fee as given, even when its amount is empty. */
+  preferNoSetFee?: boolean;
+}
+
 export interface SerializedAccount {
   address: string;
   algo: string;

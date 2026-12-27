@@ -1,4 +1,4 @@
-import { encodeSecp256k1Pubkey, type AminoMsg, type StdSignDoc } from "@cosmjs/amino";
+import { encodeSecp256k1Pubkey, type AminoMsg, type Coin, type StdSignDoc } from "@cosmjs/amino";
 import { fromBase64, fromUtf8, toBase64, toUtf8 } from "@cosmjs/encoding";
 import { encodePubkey, Registry, type AccountData, type EncodeObject, type GeneratedType, type OfflineSigner } from "@cosmjs/proto-signing";
 import {
@@ -144,6 +144,16 @@ export function computeFee(currency: FeeCurrency, level: FeeLevel, gasLimit: num
   const raw = priceAtomics * BigInt(gasLimit);
   const amount = (raw + scale - 1n) / scale;
   return { amount: [{ denom: currency.coinMinimalDenom, amount: amount.toString() }], gas: String(gasLimit) };
+}
+
+/**
+ * The fee for a transaction a dApp left without one: the average price, as in the wallet's own
+ * transactions. Empty when there is nothing to charge, since chains refuse a coin of zero.
+ */
+export function defaultFeeAmount(chain: ChainInfo, gas: string): Coin[] {
+  const gasLimit = /^\d+$/.test(gas) ? Number(gas) : NaN;
+  if (!Number.isSafeInteger(gasLimit)) return [];
+  return computeFee(feeCurrencyOf(chain), "average", gasLimit).amount.filter((c) => c.amount !== "0");
 }
 
 /** What an ML-DSA-65 key adds to a transaction's gas limit: about 254,000 for the first one, which also stores the key on chain. */
