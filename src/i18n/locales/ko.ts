@@ -94,6 +94,8 @@ const ko: Record<string, string> = {
   "ext.approve.connectCan": "이 체인에서 선택한 계정의 이름, 주소, 공개 키 보기 (나중에 선택하는 계정 포함)",
   "ext.approve.connectCannot": "각 거래에 대한 당신의 승인 없이 자금을 이동합니다",
   "ext.approve.suggestTitle": "새 체인 추가",
+  "ext.approve.feeToken": "수수료 토큰",
+  "ext.approve.gasPrice": "평균 가스 가격",
   "ext.approve.signTitle": "서명 요청",
   "ext.approve.signMessageTitle": "메시지 서명",
   "ext.approve.signer": "계정",

@@ -94,6 +94,8 @@ const ja: Record<string, string> = {
   "ext.approve.connectCan": "これらのチェーン上で選択中のアカウントの名前、アドレス、公開鍵を確認（後で選択するアカウントも含む）",
   "ext.approve.connectCannot": "各トランザクションの承認なしに資金を動かす",
   "ext.approve.suggestTitle": "新しいチェーンを追加",
+  "ext.approve.feeToken": "手数料トークン",
+  "ext.approve.gasPrice": "平均ガス価格",
   "ext.approve.signTitle": "署名リクエスト",
   "ext.approve.signMessageTitle": "メッセージに署名",
   "ext.approve.signer": "アカウント",

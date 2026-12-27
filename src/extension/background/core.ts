@@ -5,7 +5,7 @@ import { AuthInfo, SignDoc, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { BUILTIN_CHAINS, BUILTIN_CHAIN_IDS } from "@/lib/chains/builtin";
 import type { ChainInfo } from "@/lib/chains/types";
 import { createMlDsa65Support } from "@/lib/chains/postQuantum";
-import { validateChainInfo, withoutSiteClaims } from "@/lib/chains/validate";
+import { assertSameDecimals, validateChainInfo, withoutSiteClaims } from "@/lib/chains/validate";
 import { isFaithfulSignDoc } from "@/lib/cosmos/canonical";
 import { aminoSignExtras, defaultFeeAmount, directSignExtras, msgsToJson, registry, summarize, summarizeAmino } from "@/lib/cosmos/tx";
 import { verifyAminoSignature } from "@/lib/crypto/aminoVerify";
@@ -619,6 +619,7 @@ export function createWalletCore(platform: Platform) {
         if (BUILTIN_CHAIN_IDS.has(chain.chainId)) return null;
         const stored = (await customChains()).find((c) => c.chainId === chain.chainId);
         if (stored && (await getPermissions())[origin]?.includes(chain.chainId)) return null;
+        assertSameDecimals(chain);
         // Answering differently for a stored chain would tell any site which chains were added.
         await ensureUnlocked(origin, requester);
         await requestApproval({ type: "suggest-chain", origin, chain: stored ?? chain }, requester);
