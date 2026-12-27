@@ -1,0 +1,5 @@
+- Approvals show every amount in full, however long it is
+- Chains added from a site show their fee token, and amounts in base units too
+- Locking the wallet no longer brings up an unlock request on connected sites
+- A fee the site leaves empty is set by the wallet and shown before you sign
+- Signing for sites that use the Amino format on Injective, Dymension and similar chains
