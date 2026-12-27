@@ -94,6 +94,8 @@ const ptBR: Record<string, string> = {
   "ext.approve.connectCan": "Ver o nome, os endereços e as chaves públicas da conta selecionada nestas redes, e de qualquer conta que você selecionar depois",
   "ext.approve.connectCannot": "Mover fundos sem a sua aprovação de cada transação",
   "ext.approve.suggestTitle": "Adicionar uma nova rede",
+  "ext.approve.feeToken": "Token das taxas",
+  "ext.approve.gasPrice": "Preço médio de gas",
   "ext.approve.signTitle": "Solicitação de assinatura",
   "ext.approve.signMessageTitle": "Assinar mensagem",
   "ext.approve.signer": "Conta",

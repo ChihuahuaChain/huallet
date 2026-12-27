@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_CHAINS } from "./builtin";
-import { validateChainInfo } from "./validate";
+import { assertSameDecimals, validateChainInfo } from "./validate";
 import { checkAddress } from "../address";
 
 describe("validateChainInfo", () => {
@@ -55,6 +55,22 @@ describe("validateChainInfo", () => {
   });
   it("drops unsafe explorer templates", () => {
     expect(validateChainInfo({ ...BUILTIN_CHAINS[0], txExplorer: "javascript:${txHash}" }).txExplorer).toBeUndefined();
+  });
+});
+
+describe("assertSameDecimals", () => {
+  const base = BUILTIN_CHAINS[0];
+  const as = (coinDecimals: number) => ({ ...base.feeCurrencies[0], coinDecimals });
+
+  it("accepts every builtin chain, and a fee token that is not among the currencies", () => {
+    for (const c of BUILTIN_CHAINS) expect(() => assertSameDecimals(c)).not.toThrow();
+    expect(() => assertSameDecimals({ ...base, feeCurrencies: [{ ...as(18), coinMinimalDenom: "aother" }] })).not.toThrow();
+  });
+
+  it("refuses one token with two decimals, whichever lists hold it", () => {
+    expect(() => assertSameDecimals({ ...base, feeCurrencies: [as(18)] })).toThrow(/uhuahua: coinDecimals/);
+    expect(() => assertSameDecimals({ ...base, stakeCurrency: as(18) })).toThrow(/uhuahua: coinDecimals/);
+    expect(() => assertSameDecimals({ ...base, currencies: [as(6), as(18)] })).toThrow(/uhuahua: coinDecimals/);
   });
 });
 

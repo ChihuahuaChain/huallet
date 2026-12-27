@@ -46,7 +46,7 @@ Always use `getOfflineSignerAuto`: Ledger accounts can only sign Amino transacti
 | `signDirect(chainId, signer, signDoc, options?)` | Sign a protobuf SignDoc (not available for Ledger accounts). |
 | `signAmino(chainId, signer, stdSignDoc, options?)` | Sign an Amino JSON document. |
 | `signArbitrary(chainId, signer, data)` | ADR-36 off-chain signature (e.g. login). |
-| `experimentalSuggestChain(chainInfo)` | Propose a chain the user hasn't added yet (standard Cosmos ChainInfo JSON). |
+| `experimentalSuggestChain(chainInfo)` | Propose a chain the user hasn't added yet (standard Cosmos ChainInfo JSON). Rejects if a base denom has different `coinDecimals` in `currencies`, `feeCurrencies` or `stakeCurrency`. |
 | `getChainInfosWithoutEndpoints()` | Chains known to the wallet. |
 
 Every signature opens a Huallet review window; if the user closes it, the promise rejects with `Request rejected`.

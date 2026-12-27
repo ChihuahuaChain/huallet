@@ -94,6 +94,8 @@ const it: Record<string, string> = {
   "ext.approve.connectCan": "Vedere il nome, gli indirizzi e le chiavi pubbliche dell'account selezionato su queste chain, e di qualsiasi account selezionerai in seguito",
   "ext.approve.connectCannot": "Spostare fondi senza la tua approvazione di ogni transazione",
   "ext.approve.suggestTitle": "Aggiungi una nuova rete",
+  "ext.approve.feeToken": "Token per le commissioni",
+  "ext.approve.gasPrice": "Prezzo medio del gas",
   "ext.approve.signTitle": "Richiesta di firma",
   "ext.approve.signMessageTitle": "Firma messaggio",
   "ext.approve.signer": "Account",

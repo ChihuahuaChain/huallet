@@ -94,6 +94,8 @@ const zhCN: Record<string, string> = {
   "ext.approve.connectCan": "查看所选账户在这些链上的名称、地址和公钥，包括之后选择的任何账户",
   "ext.approve.connectCannot": "在未经你批准每笔交易的情况下转移资金",
   "ext.approve.suggestTitle": "添加新链",
+  "ext.approve.feeToken": "手续费代币",
+  "ext.approve.gasPrice": "平均 Gas 价格",
   "ext.approve.signTitle": "签名请求",
   "ext.approve.signMessageTitle": "签署消息",
   "ext.approve.signer": "账户",

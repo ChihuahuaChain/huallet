@@ -574,6 +574,20 @@ describe("provider boundaries", () => {
     expect(JSON.parse(state!).state.customChains[0].rest).toBe(CUSTOM.rest);
   });
 
+  it("refuses a suggestion that gives one token two decimals, without opening a window", async () => {
+    // The fee token looks right on the approval, while the list that sent amounts use says 18.
+    const mismatched = { ...CUSTOM, currencies: [{ ...CUSTOM.currencies[0], coinDecimals: 18 }] };
+    const { core, opened } = makeCore();
+    await createWallet(core);
+    await expect(core.handleProvider(ORIGIN, "experimentalSuggestChain", [mismatched])).rejects.toThrow("up: coinDecimals must be the same");
+    expect(opened).toHaveLength(0);
+    await expect(core.handleProvider(ORIGIN, "enable", ["private-1"])).rejects.toThrow("Unknown chain id");
+    // A site that already uses the chain keeps working, whatever it suggests: the stored chain stays.
+    await core.handleProvider(ORIGIN, "experimentalSuggestChain", [CUSTOM]);
+    await core.handleProvider(ORIGIN, "enable", ["private-1"]);
+    await expect(core.handleProvider(ORIGIN, "experimentalSuggestChain", [mismatched])).resolves.toBeNull();
+  });
+
   it("a suggested chain keeps no price id for its tokens", async () => {
     const { core } = makeCore();
     await createWallet(core);
