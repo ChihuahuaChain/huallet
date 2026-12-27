@@ -1,27 +1,34 @@
-import { Bip39, EnglishMnemonic, Slip10, Slip10Curve, stringToPath } from "@cosmjs/crypto";
-import { toHex } from "@cosmjs/encoding";
+import { Secp256k1Wallet, type AminoSignResponse, type Coin, type StdSignature, type StdSignDoc } from "@cosmjs/amino";
+import { Bip39, EnglishMnemonic, Secp256k1, Secp256k1Signature, sha256, Slip10, Slip10Curve, stringToPath } from "@cosmjs/crypto";
+import { fromBase64, toHex } from "@cosmjs/encoding";
+import { makeSignBytes } from "@cosmjs/proto-signing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthInfo, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { validateChainInfo } from "@/lib/chains/validate";
+import { verifyAminoSignature } from "@/lib/crypto/aminoVerify";
+import { ethAminoDigest } from "@/lib/crypto/ethAmino";
 import { memoryKV } from "@/lib/kv";
-import { b64encode, type Approval } from "../shared/protocol";
-import { createWalletCore } from "./core";
+import { b64decode, b64encode, type Approval, type SerializedSignDoc } from "../shared/protocol";
+import { createWalletCore, type Platform } from "./core";
 
 const ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const CHAIN = "chihuahua-1";
 const ORIGIN = "https://dapp.example";
 
-async function setup() {
+async function setup(appState: Partial<Pick<Platform, "readAppState" | "writeAppState">> = {}) {
   const approvals: Approval[] = [];
+  const device: { ledger?: Secp256k1Wallet } = {};
   const core = createWalletCore({
     local: memoryKV(),
     session: memoryKV(),
     readAppState: async () => undefined,
     writeAppState: async () => {},
+    ...appState,
     async openApproval(id) {
       const approval = (await core.handleUi({ type: "getApproval", id })) as Approval;
       approvals.push(approval);
-      await core.handleUi({ type: "resolveApproval", id, approved: true });
+      const result = approval.type === "sign" && approval.signDoc ? await device.ledger?.signAmino(approval.signer, approval.signDoc) : undefined;
+      await core.handleUi({ type: "resolveApproval", id, approved: true, result });
       return undefined;
     },
     closeApproval() {},
@@ -32,7 +39,7 @@ async function setup() {
   const { bech32Address: signer } = (await core.handleProvider(ORIGIN, "getKey", [CHAIN])) as { bech32Address: string };
   approvals.length = 0;
   const signArbitrary = (data: unknown) => core.handleProvider(ORIGIN, "signArbitrary", [CHAIN, signer, data]) as Promise<{ signature: string }>;
-  return { approvals, signArbitrary, core, signer };
+  return { approvals, signArbitrary, core, signer, device };
 }
 
 describe("signArbitrary", () => {
@@ -405,6 +412,62 @@ describe("provider boundaries", () => {
     expect(await b).toBe("Request rejected");
   });
 
+  it("locking opens no window on a dApp that reads the key again at every keystore event", async () => {
+    const opened: string[] = [];
+    const events: string[] = [];
+    const core = createWalletCore({
+      local: memoryKV(),
+      session: memoryKV(),
+      readAppState: async () => undefined,
+      writeAppState: async () => {},
+      async openApproval(id) {
+        const { type } = (await core.handleUi({ type: "getApproval", id })) as Approval;
+        opened.push(type);
+        await core.handleUi({ type: "resolveApproval", id, approved: type !== "unlock" });
+      },
+      closeApproval() {},
+      broadcastKeystoreChange() {
+        events.push("dapp");
+        void core.handleProvider(ORIGIN, "getKey", [CHAIN]).catch(() => {});
+      },
+      walletLocked() {
+        events.push("ui");
+      },
+    });
+    const unlocked = async () => ((await core.handleUi({ type: "status" })) as { unlocked: boolean }).unlocked;
+    await createWallet(core);
+    await core.handleProvider(ORIGIN, "enable", [CHAIN]);
+    expect(opened).toEqual(["connect"]);
+
+    await core.handleUi({ type: "lock" });
+    await flush();
+    expect(await unlocked()).toBe(false);
+    await core.handleUi({ type: "unlock", password: "password-123" });
+    await flush();
+    const now = Date.now;
+    Date.now = () => now() + 16 * 60_000;
+    try {
+      await core.checkAutoLock();
+      await flush();
+    } finally {
+      Date.now = now;
+    }
+    expect(await unlocked()).toBe(false);
+    expect(opened).toEqual(["connect"]);
+    expect(events).toEqual(["ui", "dapp", "ui"]);
+
+    await core.handleUi({ type: "unlock", password: "password-123" });
+    const { id } = (await core.handleUi({ type: "addKey", key: { name: "Second", type: "privateKey", secret: "11".repeat(32) } })) as { id: string };
+    await core.handleUi({ type: "selectKey", id });
+    await flush();
+    expect(events.slice(3)).toEqual(["dapp", "dapp", "dapp"]);
+
+    // Asking for something while locked still opens the unlock window.
+    await core.handleUi({ type: "lock" });
+    await expect(core.handleProvider(ORIGIN, "getKey", [CHAIN])).rejects.toThrow("Request rejected");
+    expect(opened).toEqual(["connect", "unlock"]);
+  });
+
   it("a screen still opening when its request ends gets closed", async () => {
     let finishOpening = (_: string) => {};
     const closed: unknown[] = [];
@@ -594,5 +657,123 @@ describe("sign approval extras", () => {
     };
     await core.handleProvider(ORIGIN, "signAmino", [CHAIN, signer, doc]);
     expect(approvals[0]).toMatchObject({ extras: { feeGranter: "chihuahua1granter" }, messages: [{ kind: "grant-risky", fields: { grantee: "chihuahua1grantee", scope: "undecodable" } }] });
+  });
+});
+
+describe("a fee left empty", () => {
+  // The built-in average price of chihuahua-1 is 1250uhuahua.
+  const FILLED = [{ denom: "uhuahua", amount: "250000000" }];
+  const amino = (fee: object, more: object = {}) => ({ chain_id: CHAIN, account_number: "1", sequence: "0", memo: "", msgs: [], fee: { amount: [], gas: "200000", ...fee }, ...more });
+  const direct = (fee?: { amount: Coin[]; gasLimit: bigint; payer?: string }, signers = 1): SerializedSignDoc => ({
+    bodyBytes: b64encode(TxBody.encode(TxBody.fromPartial({ memo: "hi" })).finish()),
+    authInfoBytes: b64encode(AuthInfo.encode(AuthInfo.fromPartial({ signerInfos: Array.from({ length: signers }, () => ({ sequence: 7n })), fee })).finish()),
+    chainId: CHAIN,
+    accountNumber: "1",
+  });
+
+  it("is filled in for amino, shown in the approval and returned as signed", async () => {
+    const { approvals, core, signer } = await setup();
+    const doc = amino({}, { timeout_height: "9" });
+    const res = (await core.handleProvider(ORIGIN, "signAmino", [CHAIN, signer, doc, { preferNoSetFee: false }])) as AminoSignResponse;
+    expect(approvals[0]).toMatchObject({ fee: { amount: FILLED, gas: "200000" } });
+    expect(res.signed).toEqual({ ...doc, fee: { amount: FILLED, gas: "200000" } });
+    expect(await verifyAminoSignature(toHex(fromBase64(res.signature.pub_key.value)), res.signed, res.signature)).toBe(true);
+    expect(doc.fee.amount).toEqual([]);
+  });
+
+  it("is filled in for direct, changing nothing else in the document", async () => {
+    const { approvals, core, signer } = await setup();
+    const doc = direct({ amount: [], gasLimit: 200000n });
+    const res = (await core.handleProvider(ORIGIN, "signDirect", [CHAIN, signer, doc])) as { signed: SerializedSignDoc; signature: StdSignature };
+    expect(approvals[0]).toMatchObject({ fee: { amount: FILLED, gas: "200000" } });
+    expect(res.signed).toEqual(direct({ amount: FILLED, gasLimit: 200000n }));
+    const bytes = makeSignBytes({ bodyBytes: b64decode(res.signed.bodyBytes), authInfoBytes: b64decode(res.signed.authInfoBytes), chainId: CHAIN, accountNumber: 1n });
+    const signature = Secp256k1Signature.fromFixedLength(fromBase64(res.signature.signature));
+    expect(await Secp256k1.verifySignature(signature, sha256(bytes), fromBase64(res.signature.pub_key.value))).toBe(true);
+  });
+
+  it("goes to a Ledger filled in too", async () => {
+    const { approvals, core, device } = await setup();
+    device.ledger = await Secp256k1Wallet.fromKey(new Uint8Array(32).fill(7), "chihuahua");
+    const [{ address, pubkey }] = await device.ledger.getAccounts();
+    const { id } = (await core.handleUi({ type: "addKey", key: { name: "Nano", type: "ledger", secret: toHex(pubkey) } })) as { id: string };
+    await core.handleUi({ type: "selectKey", id });
+    const res = (await core.handleProvider(ORIGIN, "signAmino", [CHAIN, address, amino({})])) as AminoSignResponse;
+    expect(approvals[0]).toMatchObject({ fee: { amount: FILLED, gas: "200000" }, signDoc: res.signed });
+    expect(res.signed).toEqual(amino({ amount: FILLED }));
+    expect(await verifyAminoSignature(toHex(pubkey), res.signed, res.signature)).toBe(true);
+  });
+
+  it("is filled in and the granter shown when an allowance pays it", async () => {
+    const { approvals, core, signer } = await setup();
+    const fee = { granter: "chihuahua1granter", payer: signer };
+    const res = (await core.handleProvider(ORIGIN, "signAmino", [CHAIN, signer, amino(fee)])) as AminoSignResponse;
+    expect(res.signed).toEqual(amino({ ...fee, amount: FILLED }));
+    expect(approvals[0]).toMatchObject({ fee: { amount: FILLED }, extras: { feeGranter: "chihuahua1granter" } });
+  });
+
+  it("stays empty when the dApp asks for that, somebody else pays, or there is no gas to price", async () => {
+    const { approvals, core, signer } = await setup();
+    const same = async (method: string, doc: unknown, options?: unknown) => {
+      const { signed } = (await core.handleProvider(ORIGIN, method, [CHAIN, signer, doc, options])) as { signed: unknown };
+      expect(signed).toEqual(doc);
+    };
+    await same("signAmino", amino({}), { preferNoSetFee: true });
+    await same("signDirect", direct({ amount: [], gasLimit: 200000n }), { preferNoSetFee: true });
+    await same("signAmino", amino({ payer: "chihuahua1payer" }), null);
+    await same("signDirect", direct({ amount: [], gasLimit: 200000n, payer: "chihuahua1payer" }));
+    await same("signDirect", direct({ amount: [], gasLimit: 200000n }, 2));
+    await same("signDirect", direct(undefined));
+    await same("signAmino", amino({ gas: "0" }));
+    await same("signAmino", amino({ gas: "1e3" }));
+    expect(approvals.map((a) => a.type === "sign" && (a.fee?.amount ?? []))).toEqual(approvals.map(() => []));
+  });
+
+  it("leaves a fee the dApp did set alone", async () => {
+    const { approvals, core, signer } = await setup();
+    const doc = amino({ amount: [{ denom: "uhuahua", amount: "5" }] });
+    expect(((await core.handleProvider(ORIGIN, "signAmino", [CHAIN, signer, doc])) as AminoSignResponse).signed).toEqual(doc);
+    expect(approvals[0]).toMatchObject({ fee: { amount: [{ denom: "uhuahua", amount: "5" }] } });
+  });
+});
+
+describe("a chain with Ethereum-style keys", () => {
+  it("signs amino documents and messages with keccak256", async () => {
+    const inj = { coinDenom: "INJ", coinMinimalDenom: "inj", coinDecimals: 18 };
+    const injective = {
+      chainId: "injective-1",
+      chainName: "Injective",
+      rpc: "https://rpc.injective.example",
+      rest: "https://rest.injective.example",
+      bip44: { coinType: 60 },
+      bech32Config: { bech32PrefixAccAddr: "inj" },
+      currencies: [inj],
+      feeCurrencies: [{ ...inj, gasPriceStep: { low: 160000000, average: 500000000, high: 900000000 } }],
+      features: ["eth-address-gen", "eth-key-sign"],
+    };
+    let state: string | undefined = JSON.stringify({ state: { customChains: [injective] }, version: 1 });
+    const { approvals, core } = await setup({
+      readAppState: async () => state,
+      writeAppState: async (_name, value) => {
+        state = value;
+      },
+    });
+    await core.handleProvider(ORIGIN, "enable", ["injective-1"]);
+    approvals.length = 0;
+    const key = (await core.handleProvider(ORIGIN, "getKey", ["injective-1"])) as { bech32Address: string; pubKey: string };
+    expect(key.bech32Address).toBe("inj1npvwllfr9dqr8erajqqr6s0vxnk2ak55re90dz");
+    const verify = (doc: StdSignDoc, { signature }: StdSignature) => Secp256k1.verifySignature(Secp256k1Signature.fromFixedLength(fromBase64(signature)), ethAminoDigest(doc), fromBase64(key.pubKey));
+
+    const doc: StdSignDoc = { chain_id: "injective-1", account_number: "1", sequence: "0", memo: "", msgs: [], fee: { amount: [], gas: "150000" } };
+    const res = (await core.handleProvider(ORIGIN, "signAmino", ["injective-1", key.bech32Address, doc])) as AminoSignResponse;
+    const fee = { amount: [{ denom: "inj", amount: "75000000000000" }], gas: "150000" };
+    expect(approvals[0]).toMatchObject({ mode: "amino", fee });
+    expect(res.signed).toEqual({ ...doc, fee });
+    expect(res.signature.pub_key.value).toBe(key.pubKey);
+    expect(await verify(res.signed, res.signature)).toBe(true);
+
+    const login = (await core.handleProvider(ORIGIN, "signArbitrary", ["injective-1", key.bech32Address, { text: "log in" }])) as StdSignature;
+    const adr36 = { chain_id: "", account_number: "0", sequence: "0", fee: { gas: "0", amount: [] }, msgs: [{ type: "sign/MsgSignData", value: { signer: key.bech32Address, data: b64encode(new TextEncoder().encode("log in")) } }], memo: "" };
+    expect(await verify(adr36, login)).toBe(true);
   });
 });

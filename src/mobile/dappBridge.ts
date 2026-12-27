@@ -90,7 +90,7 @@ export const dappBrowser = {
   clearSiteData: () => plugin.clearSiteData().catch(() => {}),
 };
 
-/** Keystore events tell a page when the wallet locks or changes account: connected sites only. */
+/** Keystore events tell a page when the wallet unlocks or changes account: connected sites only. */
 export async function notifyKeystoreChange(core: WalletCore): Promise<void> {
   if (lastOrigin && (await core.mayReceiveKeystoreEvents(lastOrigin))) {
     await plugin.keystoreChanged({ origin: lastOrigin }).catch(() => {});

@@ -10,6 +10,7 @@ import {
   type OfflineDirectSigner,
 } from "@cosmjs/proto-signing";
 import { keyAlgoOf, supportsFeature, type ChainInfo } from "../chains/types";
+import { AminoEthSecp256k1Wallet } from "../crypto/ethAmino";
 import { DirectMlDsa65Wallet, ML_DSA_65_ALGO, mlDsa65KeypairFromMnemonic, mlDsa65RawAddress } from "../crypto/mldsa65";
 import {
   decrypt,
@@ -670,7 +671,7 @@ export class Keyring {
   }
 
   private cachedDirectSigner(keyId: string, chain: ChainInfo): Promise<OfflineDirectSigner> {
-    const cacheKey = `${keyId}|${chain.chainId}|${chain.bip44.coinType}|${chain.bech32Config.bech32PrefixAccAddr}`;
+    const cacheKey = `${keyId}|${chain.chainId}|${chain.bip44.coinType}|${chain.bech32Config.bech32PrefixAccAddr}|${keyAlgoOf(chain)}`;
     let p = this.directCache.get(cacheKey);
     if (!p) {
       p = (async () => {
@@ -697,8 +698,7 @@ export class Keyring {
   }
 
   getAminoSigner(keyId: string, chain: ChainInfo): Promise<OfflineAminoSigner> {
-    if (keyAlgoOf(chain) === "ethsecp256k1") return Promise.reject(new Error("Amino signing is not supported for EVM-style chains"));
-    const cacheKey = `${keyId}|${chain.chainId}|${chain.bip44.coinType}|${chain.bech32Config.bech32PrefixAccAddr}`;
+    const cacheKey = `${keyId}|${chain.chainId}|${chain.bip44.coinType}|${chain.bech32Config.bech32PrefixAccAddr}|${keyAlgoOf(chain)}`;
     let p = this.aminoCache.get(cacheKey);
     if (!p) {
       p = (async () => {
@@ -706,11 +706,13 @@ export class Keyring {
         if (k.type === "ledger") throw new LedgerKeyError();
         if (k.algo === ML_DSA_65_ALGO) throw new PostQuantumKeyError("Post-quantum accounts sign direct transactions only");
         const prefix = chain.bech32Config.bech32PrefixAccAddr;
-        if (k.type === "privateKey") return Secp256k1Wallet.fromKey(fromHex(k.secret), prefix);
-        return Secp256k1HdWallet.fromMnemonic(k.secret, {
-          prefix,
-          hdPaths: [stringToPath(hdPathFor(chain.bip44.coinType, k.hdAccount, k.hdIndex))],
-        });
+        const eth = keyAlgoOf(chain) === "ethsecp256k1";
+        if (k.type === "privateKey") {
+          const pk = fromHex(k.secret);
+          return eth ? new AminoEthSecp256k1Wallet(pk, prefix) : Secp256k1Wallet.fromKey(pk, prefix);
+        }
+        const hdPath = hdPathFor(chain.bip44.coinType, k.hdAccount, k.hdIndex);
+        return eth ? AminoEthSecp256k1Wallet.fromMnemonic(k.secret, { prefix, hdPath }) : Secp256k1HdWallet.fromMnemonic(k.secret, { prefix, hdPaths: [stringToPath(hdPath)] });
       })();
       this.aminoCache.set(cacheKey, p);
       p.catch(() => this.aminoCache.delete(cacheKey));

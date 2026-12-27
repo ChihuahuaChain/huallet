@@ -15,7 +15,7 @@ import {
 } from "cosmjs-types/cosmos/vesting/v1beta1/vesting";
 import { BUILTIN_CHAINS } from "../chains/builtin";
 import { DIRECT_SWAP_TYPE_URL } from "../dex/pools";
-import { accountParser, aminoSignExtras, aminoTypes, computeFee, directSignExtras, isGasOutlier, msg, msgsToJson, reservedFee, summarize, summarizeAmino } from "./tx";
+import { accountParser, aminoSignExtras, aminoTypes, computeFee, defaultFeeAmount, directSignExtras, isGasOutlier, msg, msgsToJson, reservedFee, summarize, summarizeAmino } from "./tx";
 
 const execute = (msg: Uint8Array, funds: Array<{ denom: string; amount: string }> = []) => ({
   typeUrl: "/cosmwasm.wasm.v1.MsgExecuteContract",
@@ -163,6 +163,20 @@ describe("computeFee", () => {
   it("handles 18-decimal gas prices exactly", () => {
     const adydx = { coinDenom: "DYDX", coinMinimalDenom: "adydx", coinDecimals: 18, gasPriceStep: { low: 12500000000, average: 12500000000, high: 20000000000 } };
     expect(computeFee(adydx, "high", 200000)).toEqual({ amount: [{ denom: "adydx", amount: "4000000000000000" }], gas: "200000" });
+  });
+});
+
+describe("defaultFeeAmount", () => {
+  const chain = BUILTIN_CHAINS.find((c) => c.chainId === "osmosis-1")!;
+  const priced = (average: number) => ({ ...chain, feeCurrencies: [{ ...chain.feeCurrencies[0], gasPriceStep: { low: 0, average, high: 1 } }] });
+
+  it("is the average price of the chain's first fee currency, rounded up", () => {
+    expect(defaultFeeAmount(chain, "200001")).toEqual([{ denom: "uosmo", amount: "20001" }]);
+  });
+
+  it("is empty without gas to price, or on a chain that charges nothing", () => {
+    for (const gas of ["0", "", "-1", "1.5", "0x10", "9".repeat(20)]) expect(defaultFeeAmount(chain, gas)).toEqual([]);
+    expect(defaultFeeAmount(priced(0), "200000")).toEqual([]);
   });
 });
 

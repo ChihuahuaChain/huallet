@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { clearSitesOnReset } from "./platform";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearSitesOnReset, mobilePlatform } from "./platform";
 
 describe("clearSitesOnReset", () => {
   it("clears site data once a reset has succeeded", async () => {
@@ -20,5 +20,24 @@ describe("clearSitesOnReset", () => {
     const clear = vi.fn(async () => {});
     await clearSitesOnReset(async () => null, clear)({ type: "lock" });
     expect(clear).not.toHaveBeenCalled();
+  });
+});
+
+describe("mobilePlatform", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("tells the app about a lock apart from the changes dApps hear about", () => {
+    vi.stubGlobal("window", { addEventListener() {} });
+    const changed = vi.fn();
+    const locked = vi.fn();
+    const platform = mobilePlatform(changed, locked, () => {});
+    platform.walletLocked?.();
+    expect(locked).toHaveBeenCalledOnce();
+    expect(changed).not.toHaveBeenCalled();
+    void platform.broadcastKeystoreChange();
+    expect(changed).toHaveBeenCalledOnce();
+    expect(locked).toHaveBeenCalledOnce();
   });
 });
