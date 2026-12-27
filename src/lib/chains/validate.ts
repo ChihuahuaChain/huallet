@@ -126,6 +126,19 @@ export function validateChainInfo(input: unknown): ChainInfo {
 }
 
 /**
+ * Refuses a chain that gives one token different decimals in its lists. Screens read different lists,
+ * so the same amount would show as two values, and approving the chain shows only the fee token's.
+ */
+export function assertSameDecimals(chain: ChainInfo): void {
+  const decimals = new Map<string, number>();
+  for (const c of [...chain.currencies, ...chain.feeCurrencies, ...(chain.stakeCurrency ? [chain.stakeCurrency] : [])]) {
+    const known = decimals.get(c.coinMinimalDenom);
+    assert(known === undefined || known === c.coinDecimals, `${c.coinMinimalDenom}: coinDecimals must be the same in currencies, feeCurrencies and stakeCurrency`);
+    decimals.set(c.coinMinimalDenom, c.coinDecimals);
+  }
+}
+
+/**
  * For chains that come from a site or pasted JSON. Such a source can't vouch for the chain's place
  * in the registry, which marks tokens as canonical, or for the market price of its tokens.
  */
