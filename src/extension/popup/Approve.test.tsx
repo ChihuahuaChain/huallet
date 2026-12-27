@@ -121,6 +121,15 @@ describe("SignApproval", () => {
     expect(show("kava_2222-10", []).join("")).not.toContain("ukava");
   });
 
+  it("lets a long fee wrap, so it can't push the next coin out of view", () => {
+    const amount = [{ denom: "ujunk", amount: "9".repeat(76) }, { denom: "uhuahua", amount: "7000000" }];
+    const html = renderToStaticMarkup(
+      <SignApproval a={{ id: "1", type: "sign", origin: "https://site.example", chainId: "chihuahua-1", chainName: "Chain", signer: LONG, mode: "amino", messages: [], json: "{}", memo: "", fee: { amount, gas: "1" } }} footer={null} error={null} />,
+    );
+    const [, classes] = html.match(/<span class="([^"]*)">9{76} ujunk \+ 7 HUAHUA · gas/)!;
+    expect(classes.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "[overflow-wrap:anywhere]"]));
+  });
+
   it("shows only the formatted amounts on a built-in chain", () => {
     const coins = [{ denom: "uhuahua", amount: "250000000" }];
     const shown = show("chihuahua-1", coins, { messages: [{ kind: "send", typeUrl: "/x.Msg", fields: { to: LONG }, coins }], extras: { tip: { amount: coins } } }).join("");

@@ -351,9 +351,10 @@ export function SignApproval({ a, footer, error }: { a: Extract<Approval, { type
           )}
           {a.fee && (
             <div>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted">{t("tx.fee")}</span>
-                <span className="tabular text-xs font-semibold">{a.fee.amount.map(fmtCoin).join(" + ") || "0"} · gas {Number(a.fee.gas).toLocaleString(locale)}</span>
+              {/* Wraps anywhere: a long amount would push the next one out of view, where a site could hide the real fee. */}
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="shrink-0 text-muted">{t("tx.fee")}</span>
+                <span className="tabular min-w-0 text-right text-xs font-semibold [overflow-wrap:anywhere]">{a.fee.amount.map(fmtCoin).join(" + ") || "0"} · gas {Number(a.fee.gas).toLocaleString(locale)}</span>
               </div>
               <BaseUnits chainId={a.chainId} coins={a.fee.amount} currencyOf={currencyOf} />
             </div>
