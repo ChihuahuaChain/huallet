@@ -101,6 +101,8 @@ export const en = {
   "ext.approve.connectCan": "See the name, addresses and public keys of your selected account on these chains, and of any account you select later",
   "ext.approve.connectCannot": "Move funds without your approval of each transaction",
   "ext.approve.suggestTitle": "Add a new chain",
+  "ext.approve.feeToken": "Fee token",
+  "ext.approve.gasPrice": "Average gas price",
   "ext.approve.signTitle": "Signature request",
   "ext.approve.signMessageTitle": "Sign message",
   "ext.approve.signer": "Account",

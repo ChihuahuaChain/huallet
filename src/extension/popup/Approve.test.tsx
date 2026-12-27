@@ -1,6 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { MsgCard } from "./Approve";
+import { describe, expect, it, vi } from "vitest";
+import type { ChainInfo, FeeCurrency } from "@/lib/chains/types";
+import { bech32ConfigFromPrefix } from "@/lib/chains/types";
+import { MsgCard, SignApproval, SuggestApproval } from "./Approve";
+
+const custom = vi.hoisted(() => ({ chains: [] as ChainInfo[] }));
+// Server rendering reads a store's initial state, which never holds custom chains.
+vi.mock("@/state/chains", async (load) => {
+  const real = await load<typeof import("@/state/chains")>();
+  return { ...real, useAllChains: () => real.allChains(custom.chains) };
+});
 
 const render = (kind: string, fields: Record<string, string>) => renderToStaticMarkup(<MsgCard m={{ kind, typeUrl: "/x.Msg", fields }} chainId="chihuahua-1" />);
 const LONG = "chihuahua1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
@@ -20,5 +29,74 @@ describe("MsgCard", () => {
   it("shows a contract message as its original text", () => {
     const text = '{"a":1,"a":2,"n":12345678901234567890}';
     expect(render("curve-buy", { contract: LONG, msg: text })).toContain(text.replaceAll('"', "&quot;"));
+  });
+});
+
+/** A real chain as a hostile site could suggest it: 18 decimals instead of 6, and a high gas price. */
+const hostile: FeeCurrency = { coinDenom: "KAVA", coinMinimalDenom: "ukava", coinDecimals: 18, gasPriceStep: { low: 1, average: 25000000.5, high: 90000000 } };
+const suggested = (...feeCurrencies: FeeCurrency[]): ChainInfo => ({
+  chainId: "kava_2222-10",
+  chainName: "Kava",
+  rpc: "https://rpc.example",
+  rest: "https://rest.example",
+  bip44: { coinType: 459 },
+  bech32Config: bech32ConfigFromPrefix("kava"),
+  currencies: [hostile],
+  feeCurrencies,
+});
+/** The visible texts, in order. */
+const texts = (html: string) => html.split(/<[^>]*>/).filter(Boolean);
+
+describe("SuggestApproval", () => {
+  const show = (chain: ChainInfo) => texts(renderToStaticMarkup(<SuggestApproval a={{ id: "1", type: "suggest-chain", origin: "https://site.example", chain }} footer={null} error={null} />));
+
+  it("shows the fee token, its base denom, its decimals and the average gas price", () => {
+    const shown = show(suggested(hostile)).join("|");
+    expect(shown).toContain("Fee token|KAVA|Base denom|ukava|Decimals|18|Average gas price|25,000,000.5 ukava");
+  });
+
+  it("shows the price the wallet falls back to when the site gives none", () => {
+    expect(show(suggested({ ...hostile, gasPriceStep: undefined })).join("|")).toContain("Average gas price|0.025 ukava");
+  });
+
+  it("shows every fee token, and a long denom in full", () => {
+    const denom = `ibc/${"A1".repeat(32)}`;
+    const shown = show(suggested(hostile, { ...hostile, coinDenom: "USDT", coinMinimalDenom: denom, coinDecimals: 6 }));
+    expect(shown.filter((x) => x === "Fee token")).toHaveLength(2);
+    expect(shown).toContain(denom);
+  });
+});
+
+describe("SignApproval", () => {
+  const show = (chainId: string, amount: { denom: string; amount: string }[]) =>
+    texts(
+      renderToStaticMarkup(
+        <SignApproval
+          a={{ id: "1", type: "sign", origin: "https://site.example", chainId, chainName: "Chain", signer: LONG, mode: "amino", messages: [], json: "{}", memo: "", fee: { amount, gas: "200000" } }}
+          footer={null}
+          error={null}
+        />,
+      ),
+    );
+
+  it("shows the fee of a chain that is not built in as the chain counts it too", () => {
+    custom.chains = [suggested(hostile)];
+    const shown = show("kava_2222-10", [{ denom: "ukava", amount: "5000000100000" }]);
+    expect(shown.join("")).toContain("0.0000050000001 KAVA · gas 200,000");
+    expect(shown).toContain("5,000,000,100,000 ukava");
+  });
+
+  it("does not repeat a fee it already shows in base units, or an empty one", () => {
+    custom.chains = [suggested(hostile)];
+    const unknown = show("kava_2222-10", [{ denom: "uother", amount: "5000" }]).join("");
+    expect(unknown).toContain("5000 uother · gas 200,000");
+    expect(unknown.match(/uother/g)).toHaveLength(1);
+    expect(show("kava_2222-10", []).join("")).not.toContain("ukava");
+  });
+
+  it("shows only the formatted fee on a built-in chain", () => {
+    const shown = show("chihuahua-1", [{ denom: "uhuahua", amount: "250000000" }]).join("");
+    expect(shown).toContain("250 HUAHUA · gas 200,000");
+    expect(shown).not.toContain("uhuahua");
   });
 });

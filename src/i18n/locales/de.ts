@@ -94,6 +94,8 @@ const de: Record<string, string> = {
   "ext.approve.connectCan": "Name, Adressen und öffentliche Schlüssel deines ausgewählten Kontos auf diesen Chains sehen, auch die jedes später ausgewählten Kontos",
   "ext.approve.connectCannot": "Gelder ohne deine Genehmigung jeder Transaktion bewegen",
   "ext.approve.suggestTitle": "Neues Netzwerk hinzufügen",
+  "ext.approve.feeToken": "Gebühren-Token",
+  "ext.approve.gasPrice": "Mittlerer Gaspreis",
   "ext.approve.signTitle": "Signaturanfrage",
   "ext.approve.signMessageTitle": "Nachricht signieren",
   "ext.approve.signer": "Konto",
