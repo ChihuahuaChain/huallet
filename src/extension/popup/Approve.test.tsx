@@ -26,6 +26,12 @@ describe("MsgCard", () => {
     expect(render("delegate", { validator: LONG })).not.toContain(LONG);
   });
 
+  it("gives each coin its own line, so long amounts can't push one out of the card", () => {
+    const coins = [{ denom: "ujunk", amount: "123456789012345678901" }, { denom: "uhuahua", amount: "5000000" }];
+    const html = renderToStaticMarkup(<MsgCard m={{ kind: "send", typeUrl: "/x.Msg", fields: {}, coins }} chainId="chihuahua-1" />);
+    expect(html).toMatch(/<div><div[^>]*>123456789012345678901 ujunk<\/div><\/div><div><div[^>]*>5 HUAHUA<\/div><\/div>/);
+  });
+
   it("shows a contract message as its original text", () => {
     const text = '{"a":1,"a":2,"n":12345678901234567890}';
     expect(render("curve-buy", { contract: LONG, msg: text })).toContain(text.replaceAll('"', "&quot;"));

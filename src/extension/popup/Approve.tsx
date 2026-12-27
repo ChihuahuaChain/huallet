@@ -87,7 +87,6 @@ export function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
   const locale = useLocale();
   const chains = useAllChains();
   const chain = chains.find((c) => c.chainId === chainId);
-  const builtin = isBuiltinChain(chainId);
   const currencyOf = (denom: string) => chain?.currencies.find((x) => x.coinMinimalDenom === denom);
   const fmt = (c: { denom: string; amount: string }) => {
     const cur = currencyOf(c.denom);
@@ -96,25 +95,17 @@ export function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
   const known = ["send", "cw20-send", "delegate", "undelegate", "redelegate", "claim", "vote", "ibc", "swap", "curve-buy", "curve-sell", "contract-execute"].includes(m.kind);
   return (
     <div className="rounded-2xl bg-surface p-4">
-      <div className={`flex justify-between gap-2 ${builtin ? "items-center" : "items-start"}`}>
+      <div className="flex items-start justify-between gap-2">
         <span className="font-semibold">{known ? t(`tx.kind.${m.kind}` as MessageKey) : m.typeUrl.split(".").pop()?.replace(/^\//, "")}</span>
-        {builtin ? (
-          m.coins?.map((c, i) => (
-            <span key={i} className="tabular font-semibold">
-              {fmt(c)}
-            </span>
-          ))
-        ) : (
-          // One coin per line: side by side, long amounts push the last ones out of the card.
-          <div className="min-w-0 space-y-1.5 text-right">
-            {m.coins?.map((c, i) => (
-              <div key={i}>
-                <div className="tabular font-semibold [overflow-wrap:anywhere]">{fmt(c)}</div>
-                <BaseUnits chainId={chainId} coins={[c]} currencyOf={currencyOf} />
-              </div>
-            ))}
-          </div>
-        )}
+        {/* One coin per line: side by side, long amounts push the last ones out of the card, where a site could hide them. */}
+        <div className="min-w-0 space-y-1.5 text-right">
+          {m.coins?.map((c, i) => (
+            <div key={i}>
+              <div className="tabular font-semibold [overflow-wrap:anywhere]">{fmt(c)}</div>
+              <BaseUnits chainId={chainId} coins={[c]} currencyOf={currencyOf} />
+            </div>
+          ))}
+        </div>
       </div>
       {!known && <div className="mt-1 break-all font-mono text-[11px] text-muted">{m.typeUrl}</div>}
       <dl className="mt-2 space-y-1 text-xs">
