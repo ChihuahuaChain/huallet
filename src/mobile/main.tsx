@@ -24,6 +24,7 @@ const core = createWalletCore(
       void refreshKeyring();
       void notifyKeystoreChange(core);
     },
+    () => void refreshKeyring(),
     (handle) => core.approvalClosed(handle),
   ),
 );

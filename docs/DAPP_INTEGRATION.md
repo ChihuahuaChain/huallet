@@ -55,9 +55,12 @@ Every signature opens a Huallet review window; if the user closes it, the promis
 
 ```ts
 window.addEventListener("huallet_keystorechange", () => {
-  // The user switched account, locked or unlocked the wallet: re-read the key.
+  // The user unlocked the wallet, or switched or edited accounts: re-read the key.
 });
 ```
+
+Locking the wallet, by hand or by its timer, does not fire the event. The next call that needs the key asks the user to
+unlock.
 
 ## Supporting several wallets
 

@@ -40,6 +40,8 @@ export interface Platform {
   closeApproval(handle: unknown): void;
   /** Tells connected dApps and the wallet UI that the keystore changed. */
   broadcastKeystoreChange(): void | Promise<void>;
+  /** Tells the wallet UI alone that the wallet locked, where it has no other way to notice. */
+  walletLocked?(): void;
   /** Set where approvals share one screen, so a new request can't replace the one under review. */
   singleApprovalScreen?: boolean;
 }
@@ -138,7 +140,7 @@ export function createWalletCore(platform: Platform) {
 
   let resetNotice: { origins: Set<string>; until: number } | undefined;
 
-  /** Keystore events tell a page when the wallet locks or changes account: connected sites only. */
+  /** Keystore events tell a page when the wallet unlocks or changes account: connected sites only. */
   async function mayReceiveKeystoreEvents(origin: string): Promise<boolean> {
     if (resetNotice && Date.now() < resetNotice.until && resetNotice.origins.has(origin)) return true;
     return !!(await getPermissions())[origin]?.length;
@@ -166,6 +168,16 @@ export function createWalletCore(platform: Platform) {
     await platform.broadcastKeystoreChange();
   }
 
+  /**
+   * Connected dApps are not told: they answer a keystore event by reading the key again, which on a
+   * locked wallet asks the user to unlock. They hear about the next unlock instead.
+   */
+  async function lock() {
+    await keyring.lock();
+    cancelPending(() => true);
+    platform.walletLocked?.();
+  }
+
   async function touch() {
     await session.set("last-activity", Date.now());
   }
@@ -173,11 +185,7 @@ export function createWalletCore(platform: Platform) {
   async function checkAutoLock() {
     if (!(await keyring.isUnlocked())) return;
     const last = (await session.get<number>("last-activity")) ?? 0;
-    if (Date.now() - last >= (await autoLockMinutes()) * 60_000) {
-      await keyring.lock();
-      cancelPending(() => true);
-      await broadcastKeystoreChange();
-    }
+    if (Date.now() - last >= (await autoLockMinutes()) * 60_000) await lock();
   }
 
   interface Pending {
@@ -624,9 +632,7 @@ export function createWalletCore(platform: Platform) {
         await broadcastKeystoreChange();
         return null;
       case "lock":
-        await keyring.lock();
-        cancelPending(() => true);
-        await broadcastKeystoreChange();
+        await lock();
         return null;
       case "addKey": {
         const meta = await keyring.addKey(req.key);

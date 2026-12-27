@@ -405,6 +405,62 @@ describe("provider boundaries", () => {
     expect(await b).toBe("Request rejected");
   });
 
+  it("locking opens no window on a dApp that reads the key again at every keystore event", async () => {
+    const opened: string[] = [];
+    const events: string[] = [];
+    const core = createWalletCore({
+      local: memoryKV(),
+      session: memoryKV(),
+      readAppState: async () => undefined,
+      writeAppState: async () => {},
+      async openApproval(id) {
+        const { type } = (await core.handleUi({ type: "getApproval", id })) as Approval;
+        opened.push(type);
+        await core.handleUi({ type: "resolveApproval", id, approved: type !== "unlock" });
+      },
+      closeApproval() {},
+      broadcastKeystoreChange() {
+        events.push("dapp");
+        void core.handleProvider(ORIGIN, "getKey", [CHAIN]).catch(() => {});
+      },
+      walletLocked() {
+        events.push("ui");
+      },
+    });
+    const unlocked = async () => ((await core.handleUi({ type: "status" })) as { unlocked: boolean }).unlocked;
+    await createWallet(core);
+    await core.handleProvider(ORIGIN, "enable", [CHAIN]);
+    expect(opened).toEqual(["connect"]);
+
+    await core.handleUi({ type: "lock" });
+    await flush();
+    expect(await unlocked()).toBe(false);
+    await core.handleUi({ type: "unlock", password: "password-123" });
+    await flush();
+    const now = Date.now;
+    Date.now = () => now() + 16 * 60_000;
+    try {
+      await core.checkAutoLock();
+      await flush();
+    } finally {
+      Date.now = now;
+    }
+    expect(await unlocked()).toBe(false);
+    expect(opened).toEqual(["connect"]);
+    expect(events).toEqual(["ui", "dapp", "ui"]);
+
+    await core.handleUi({ type: "unlock", password: "password-123" });
+    const { id } = (await core.handleUi({ type: "addKey", key: { name: "Second", type: "privateKey", secret: "11".repeat(32) } })) as { id: string };
+    await core.handleUi({ type: "selectKey", id });
+    await flush();
+    expect(events.slice(3)).toEqual(["dapp", "dapp", "dapp"]);
+
+    // Asking for something while locked still opens the unlock window.
+    await core.handleUi({ type: "lock" });
+    await expect(core.handleProvider(ORIGIN, "getKey", [CHAIN])).rejects.toThrow("Request rejected");
+    expect(opened).toEqual(["connect", "unlock"]);
+  });
+
   it("a screen still opening when its request ends gets closed", async () => {
     let finishOpening = (_: string) => {};
     const closed: unknown[] = [];

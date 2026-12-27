@@ -48,7 +48,7 @@ export function clearSitesOnReset(handleUi: (req: UiRequest) => Promise<unknown>
   };
 }
 
-export function mobilePlatform(onKeystoreChange: () => void, onApprovalLeft: (handle: unknown) => void): Platform {
+export function mobilePlatform(onKeystoreChange: () => void, onLock: () => void, onApprovalLeft: (handle: unknown) => void): Platform {
   let shown: { back: string; route: string } | undefined;
   // Leaving the approval route any other way, such as the back button, counts as not answering.
   window.addEventListener("hashchange", () => {
@@ -81,6 +81,9 @@ export function mobilePlatform(onKeystoreChange: () => void, onApprovalLeft: (ha
     },
     broadcastKeystoreChange() {
       onKeystoreChange();
+    },
+    walletLocked() {
+      onLock();
     },
   };
 }

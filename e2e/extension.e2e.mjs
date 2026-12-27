@@ -231,6 +231,11 @@ try {
   log("lock →", locked.ok);
   const status = await tab.evaluate(() => chrome.runtime.sendMessage({ type: "status" }));
   log("status after lock →", JSON.stringify({ unlocked: status.result.unlocked, keys: status.result.keys.length }));
+  await tab.waitForFunction(() => !!document.querySelector("input[type=password]"), { timeout: 5000, polling: 500 });
+  // The web app is still connected and reads the key at every keystore event: none may come from a lock.
+  await sleep(5000);
+  if (browser.targets().some((t) => t.url().includes("view=approval"))) throw new Error("Locking opened an approval window");
+  log("the popup shows the unlock screen, and no window opened on the connected site");
   console.log("E2E OK");
 } catch (e) {
   console.error("E2E FAILED:", e);
