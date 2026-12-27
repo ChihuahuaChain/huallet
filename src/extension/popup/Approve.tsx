@@ -5,6 +5,7 @@ import { useParams } from "react-router-dom";
 import { Mascot } from "@/components/Logo";
 import { Alert, Badge, Button, Spinner, Tabs, TokenIcon } from "@/components/ui";
 import { useLocale, useT, type MessageKey } from "@/i18n";
+import type { Currency } from "@/lib/chains/types";
 import { gasPriceOf } from "@/lib/cosmos/tx";
 import { formatAmount, shortAddress } from "@/lib/format";
 import { extApi } from "@/lib/kv";
@@ -70,13 +71,25 @@ const WHOLE_FIELDS = new Set(["authz", "scope", "limit", "to", "grantee", "contr
 
 const VOTE_OPTIONS = new Set(["1", "2", "3", "4"]);
 
+/**
+ * The decimals of a chain that is not built in may come from a site, and wrong ones make an amount
+ * look far smaller than it is. So what is formatted with them is also shown as the chain counts it.
+ */
+function BaseUnits({ chainId, coins, currencyOf }: { chainId: string; coins: { denom: string; amount: string }[]; currencyOf: (denom: string) => Currency | undefined }) {
+  const locale = useLocale();
+  if (isBuiltinChain(chainId)) return null;
+  const amounts = coins.filter((c) => currencyOf(c.denom)).map((c) => `${formatAmount(c.amount, 0, { locale })} ${shortAddress(c.denom, 10, 4)}`);
+  return amounts.length > 0 && <p className="mt-1 break-all text-right font-mono text-xs text-muted">{amounts.join(" + ")}</p>;
+}
+
 export function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
   const t = useT();
   const locale = useLocale();
   const chains = useAllChains();
   const chain = chains.find((c) => c.chainId === chainId);
+  const currencyOf = (denom: string) => chain?.currencies.find((x) => x.coinMinimalDenom === denom);
   const fmt = (c: { denom: string; amount: string }) => {
-    const cur = chain?.currencies.find((x) => x.coinMinimalDenom === c.denom);
+    const cur = currencyOf(c.denom);
     return cur ? `${formatAmount(c.amount, cur.coinDecimals, { locale, maxDecimals: cur.coinDecimals })} ${cur.coinDenom}` : `${c.amount} ${shortAddress(c.denom, 10, 4)}`;
   };
   const known = ["send", "cw20-send", "delegate", "undelegate", "redelegate", "claim", "vote", "ibc", "swap", "curve-buy", "curve-sell", "contract-execute"].includes(m.kind);
@@ -90,6 +103,7 @@ export function MsgCard({ m, chainId }: { m: ApprovalMsg; chainId: string }) {
           </span>
         ))}
       </div>
+      <BaseUnits chainId={chainId} coins={m.coins ?? []} currencyOf={currencyOf} />
       {!known && <div className="mt-1 break-all font-mono text-[11px] text-muted">{m.typeUrl}</div>}
       <dl className="mt-2 space-y-1 text-xs">
         {Object.entries(m.fields).filter(([k]) => k !== "msg").map(([k, v]) => (
@@ -289,10 +303,6 @@ export function SignApproval({ a, footer, error }: { a: Extract<Approval, { type
     const cur = currencyOf(c.denom);
     return cur ? `${formatAmount(c.amount, cur.coinDecimals, { locale, maxDecimals: cur.coinDecimals })} ${cur.coinDenom}` : `${c.amount} ${shortAddress(c.denom, 10, 4)}`;
   };
-  // The decimals of a chain that is not built in may come from a site, so its fee is also shown as the chain counts it.
-  const baseFee = isBuiltinChain(a.chainId)
-    ? []
-    : (a.fee?.amount ?? []).filter((c) => currencyOf(c.denom)).map((c) => `${formatAmount(c.amount, 0, { locale })} ${shortAddress(c.denom, 10, 4)}`);
   const [view, setView] = useState<"summary" | "raw">("summary");
   return (
     <Layout icon={<PenLine className="size-6" />} title={a.mode === "arbitrary" ? t("ext.approve.signMessageTitle") : t("ext.approve.signTitle")} origin={a.origin} footer={footer}>
@@ -342,12 +352,17 @@ export function SignApproval({ a, footer, error }: { a: Extract<Approval, { type
                 <span className="text-muted">{t("tx.fee")}</span>
                 <span className="tabular text-xs font-semibold">{a.fee.amount.map(fmtCoin).join(" + ") || "0"} · gas {Number(a.fee.gas).toLocaleString(locale)}</span>
               </div>
-              {baseFee.length > 0 && <p className="mt-1 break-all text-right font-mono text-xs text-muted">{baseFee.join(" + ")}</p>}
+              <BaseUnits chainId={a.chainId} coins={a.fee.amount} currencyOf={currencyOf} />
             </div>
           )}
           {a.extras?.feePayer && <ExtraRow label={t("tx.feePayer")}>{a.extras.feePayer}</ExtraRow>}
           {a.extras?.feeGranter && <ExtraRow label={t("tx.feeGranter")}>{a.extras.feeGranter}</ExtraRow>}
-          {a.extras?.tip && <ExtraRow label={t("tx.tip")}>{a.extras.tip.amount.map(fmtCoin).join(" + ") || "0"}</ExtraRow>}
+          {a.extras?.tip && (
+            <div>
+              <ExtraRow label={t("tx.tip")}>{a.extras.tip.amount.map(fmtCoin).join(" + ") || "0"}</ExtraRow>
+              <BaseUnits chainId={a.chainId} coins={a.extras.tip.amount} currencyOf={currencyOf} />
+            </div>
+          )}
           {a.extras?.tip?.tipper && <ExtraRow label={t("tx.tipper")}>{a.extras.tip.tipper}</ExtraRow>}
           {a.extras?.unordered && <Alert tone="info">{t("ext.approve.unordered")}</Alert>}
           {a.extras?.extensionOptions && (

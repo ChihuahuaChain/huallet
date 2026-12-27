@@ -68,11 +68,11 @@ describe("SuggestApproval", () => {
 });
 
 describe("SignApproval", () => {
-  const show = (chainId: string, amount: { denom: string; amount: string }[]) =>
+  const show = (chainId: string, amount: { denom: string; amount: string }[], more: Partial<Parameters<typeof SignApproval>[0]["a"]> = {}) =>
     texts(
       renderToStaticMarkup(
         <SignApproval
-          a={{ id: "1", type: "sign", origin: "https://site.example", chainId, chainName: "Chain", signer: LONG, mode: "amino", messages: [], json: "{}", memo: "", fee: { amount, gas: "200000" } }}
+          a={{ id: "1", type: "sign", origin: "https://site.example", chainId, chainName: "Chain", signer: LONG, mode: "amino", messages: [], json: "{}", memo: "", fee: { amount, gas: "200000" }, ...more }}
           footer={null}
           error={null}
         />,
@@ -86,6 +86,18 @@ describe("SignApproval", () => {
     expect(shown).toContain("5,000,000,100,000 ukava");
   });
 
+  it("shows what a message or a tip moves on such a chain in base units too", () => {
+    // The message card reads the general token list, whose decimals can differ from the fee token's.
+    custom.chains = [{ ...suggested({ ...hostile, coinDecimals: 6 }), currencies: [hostile] }];
+    const coins = [{ denom: "ukava", amount: "1000000" }, { denom: "uother", amount: "7" }];
+    const sent = show("kava_2222-10", [], { messages: [{ kind: "send", typeUrl: "/x.Msg", fields: { to: LONG }, coins }] });
+    expect(sent).toContain("0.000000000001 KAVA");
+    expect(sent).toContain("1,000,000 ukava");
+    const tipped = show("kava_2222-10", [], { extras: { tip: { amount: [{ denom: "ukava", amount: "2000000" }] } } });
+    expect(tipped).toContain("2 KAVA");
+    expect(tipped).toContain("2,000,000 ukava");
+  });
+
   it("does not repeat a fee it already shows in base units, or an empty one", () => {
     custom.chains = [suggested(hostile)];
     const unknown = show("kava_2222-10", [{ denom: "uother", amount: "5000" }]).join("");
@@ -94,8 +106,9 @@ describe("SignApproval", () => {
     expect(show("kava_2222-10", []).join("")).not.toContain("ukava");
   });
 
-  it("shows only the formatted fee on a built-in chain", () => {
-    const shown = show("chihuahua-1", [{ denom: "uhuahua", amount: "250000000" }]).join("");
+  it("shows only the formatted amounts on a built-in chain", () => {
+    const coins = [{ denom: "uhuahua", amount: "250000000" }];
+    const shown = show("chihuahua-1", coins, { messages: [{ kind: "send", typeUrl: "/x.Msg", fields: { to: LONG }, coins }], extras: { tip: { amount: coins } } }).join("");
     expect(shown).toContain("250 HUAHUA · gas 200,000");
     expect(shown).not.toContain("uhuahua");
   });
